@@ -121,6 +121,22 @@ MCU 维护一份 **4 字节的 0x0120 指令状态**，收到一条决策命令�
 未生效则重发同一目标（同一 `request_id`），最多 `action.max_attempts` 次；仍失败则放弃并记 WARN。
 复活动作是电平位，在读条期间按 `action.revive_verify_delay_ms` 持续置位。
 
+### 2.6 上行帧频率诊断（可选）
+
+`io::Gimbal` 可按 YAML 配置输出接收帧频率，默认关闭。统计只计入 CRC 校验通过的帧，
+并在 `interval_ms` 指定的窗口结束时输出一条日志：
+
+```yaml
+gimbal_rx_frequency:
+  enabled: true
+  packet: gimbal       # gimbal / referee / unified / all
+  interval_ms: 1000
+```
+
+其中 `gimbal` 统计旧 `0x5A` 云台状态帧，`referee` 统计统一帧 `0xAA` 的 `type=0x01`，
+`unified` 统计所有 `0xAA` 统一帧，`all` 统计上述所有帧。也可将
+`gimbal_rx_frequency` 直接设为 `true`，使用默认的 `gimbal` 和 1 s 窗口。
+
 ## 3. 与 MCU 对齐清单
 
 - [ ] `detect_color` 编码（0 / 1 分别代表哪方）。

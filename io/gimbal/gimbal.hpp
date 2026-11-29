@@ -195,6 +195,14 @@ public:
 private:
   using Clock = std::chrono::steady_clock;
 
+  enum class RxFrequencyPacket
+  {
+    GimbalToVision,
+    RefereeUplink,
+    Unified,
+    All
+  };
+
   serial::Serial serial_;
 
   std::thread read_thread_;
@@ -235,6 +243,12 @@ private:
   Clock::duration nav_timeout_ = std::chrono::milliseconds(200);
   std::size_t decision_queue_capacity_ = 16;
 
+  bool rx_frequency_log_enabled_ = false;
+  RxFrequencyPacket rx_frequency_packet_ = RxFrequencyPacket::GimbalToVision;
+  Clock::duration rx_frequency_log_period_ = std::chrono::seconds(1);
+  Clock::time_point rx_frequency_window_start_{};
+  uint64_t rx_frequency_packet_count_ = 0;
+
   double cmd_vel_linear_scale_ = 0.4;
   uint8_t follow_mark_ = 2;
   uint8_t follow_mark_default_value_ = 2;
@@ -248,6 +262,8 @@ private:
   void read_thread();
   bool read_unified_frame();
   void handle_unified_frame(uint8_t type, const uint8_t * payload, uint16_t length);
+  void record_rx_packet(RxFrequencyPacket packet, Clock::time_point timestamp);
+  void maybe_log_rx_frequency(Clock::time_point timestamp);
   void tx_loop();
   bool write_packet(VisionToGimbal packet);
   bool write_packet(NavToGimbalV2 packet);

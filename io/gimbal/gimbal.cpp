@@ -53,6 +53,33 @@ Gimbal::Gimbal(const std::string & config_path)
   decision_queue_capacity_ =
     static_cast<std::size_t>(std::max(1, read_or<int>(yaml, "decision_queue_capacity", 16)));
 
+  // Optional receive-rate diagnostics.  The default is deliberately disabled so
+  // existing deployments do not get an extra once-per-second log line.
+  const auto frequency_yaml = yaml["gimbal_rx_frequency"];
+  if (frequency_yaml) {
+    if (frequency_yaml.IsScalar()) {
+      rx_frequency_log_enabled_ = frequency_yaml.as<bool>();
+    } else if (frequency_yaml.IsMap()) {
+      rx_frequency_log_enabled_ = read_or<bool>(frequency_yaml, "enabled", false);
+      const auto packet = read_or<std::string>(frequency_yaml, "packet", "gimbal");
+      if (packet == "gimbal" || packet == "gimbal_to_vision" || packet == "0x5a") {
+        rx_frequency_packet_ = RxFrequencyPacket::GimbalToVision;
+      } else if (
+        packet == "referee" || packet == "referee_uplink" || packet == "0xaa:0x01") {
+        rx_frequency_packet_ = RxFrequencyPacket::RefereeUplink;
+      } else if (packet == "unified" || packet == "0xaa") {
+        rx_frequency_packet_ = RxFrequencyPacket::Unified;
+      } else if (packet == "all") {
+        rx_frequency_packet_ = RxFrequencyPacket::All;
+      } else {
+        tools::logger()->warn(
+          "[Gimbal] Unknown gimbal_rx_frequency.packet '{}', using 'gimbal'.", packet);
+      }
+      const auto interval_ms = std::max(1, read_or<int>(frequency_yaml, "interval_ms", 1000));
+      rx_frequency_log_period_ = std::chrono::milliseconds(interval_ms);
+    }
+  }
+
   cmd_vel_linear_scale_ =
     std::max(0.0, read_or<double>(yaml, "cmd_vel_linear_scale", 1.0));
   follow_mark_default_value_ = static_cast<uint8_t>(std::clamp(
@@ -277,12 +304,80 @@ bool Gimbal::read(uint8_t * buffer, size_t size)
   }
 }
 
+void Gimbal::record_rx_packet(RxFrequencyPacket packet, Clock::time_point timestamp)
+{
+  if (!rx_frequency_log_enabled_) return;
+
+  if (rx_frequency_window_start_ == Clock::time_point{}) {
+    rx_frequency_window_start_ = timestamp;
+  }
+
+  bool selected = false;
+  switch (rx_frequency_packet_) {
+    case RxFrequencyPacket::GimbalToVision:
+      selected = packet == RxFrequencyPacket::GimbalToVision;
+      break;
+    case RxFrequencyPacket::RefereeUplink:
+      selected = packet == RxFrequencyPacket::RefereeUplink;
+      break;
+    case RxFrequencyPacket::Unified:
+      selected =
+        packet == RxFrequencyPacket::Unified || packet == RxFrequencyPacket::RefereeUplink;
+      break;
+    case RxFrequencyPacket::All:
+      selected = true;
+      break;
+  }
+
+  if (selected) ++rx_frequency_packet_count_;
+  maybe_log_rx_frequency(timestamp);
+}
+
+void Gimbal::maybe_log_rx_frequency(Clock::time_point timestamp)
+{
+  if (!rx_frequency_log_enabled_) return;
+  if (rx_frequency_window_start_ == Clock::time_point{}) {
+    rx_frequency_window_start_ = timestamp;
+    return;
+  }
+
+  const auto elapsed = timestamp - rx_frequency_window_start_;
+  if (elapsed < rx_frequency_log_period_) return;
+
+  const double elapsed_seconds = std::chrono::duration<double>(elapsed).count();
+  const double frequency =
+    elapsed_seconds > 0.0 ? static_cast<double>(rx_frequency_packet_count_) / elapsed_seconds : 0.0;
+
+  const char * packet_name = "all";
+  switch (rx_frequency_packet_) {
+    case RxFrequencyPacket::GimbalToVision:
+      packet_name = "0x5A GimbalToVision";
+      break;
+    case RxFrequencyPacket::RefereeUplink:
+      packet_name = "0xAA type=0x01 RefereeUplink";
+      break;
+    case RxFrequencyPacket::Unified:
+      packet_name = "0xAA unified";
+      break;
+    case RxFrequencyPacket::All:
+      break;
+  }
+
+  tools::logger()->info(
+    "[Gimbal] RX {} frequency: {:.2f} Hz ({} valid packets/{:.2f} s)", packet_name, frequency,
+    rx_frequency_packet_count_, elapsed_seconds);
+  rx_frequency_packet_count_ = 0;
+  rx_frequency_window_start_ = timestamp;
+}
+
 void Gimbal::read_thread()
 {
   tools::logger()->info("[Gimbal] read_thread started.");
   int error_count = 0;
 
   while (!quit_) {
+    maybe_log_rx_frequency(Clock::now());
+
     if (reconnect_requested_.exchange(false)) {
       reconnect();
       continue;
@@ -328,6 +423,7 @@ void Gimbal::read_thread()
     }
 
     error_count = 0;
+    record_rx_packet(RxFrequencyPacket::GimbalToVision, Clock::now());
     Eigen::Quaterniond q(rx_data_.q[0], rx_data_.q[1], rx_data_.q[2], rx_data_.q[3]);
     //Eigen::Quaterniond q(1, 0, 0, 0);
     queue_.push({q, t});
@@ -420,6 +516,11 @@ bool Gimbal::read_unified_frame()
     return false;
   }
 
+  const auto packet =
+    type == kFrameTypeRefereeUplink && length == sizeof(RefereeUplinkPayload)
+      ? RxFrequencyPacket::RefereeUplink
+      : RxFrequencyPacket::Unified;
+  record_rx_packet(packet, Clock::now());
   handle_unified_frame(type, payload, length);
   return true;
 }

@@ -65,6 +65,13 @@ nav_tx_max_hz: 50
 vision_timeout_ms: 100
 nav_timeout_ms: 200
 decision_queue_capacity: 16
+# Optional receive-rate diagnostics (disabled by default).  The selected packet
+# can be: gimbal (legacy 0x5A), referee (0xAA type=0x01), unified (all 0xAA),
+# or all.  The frequency is printed once per interval_ms using valid CRC frames.
+# gimbal_rx_frequency:
+#   enabled: true
+#   packet: gimbal
+#   interval_ms: 1000
 # Preserve the velocity selected by the navigation controller. Reductions for
 # special follow states are applied independently below.
 cmd_vel_linear_scale: 1.0
