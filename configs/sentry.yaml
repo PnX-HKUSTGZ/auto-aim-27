@@ -66,11 +66,12 @@ vision_timeout_ms: 100
 nav_timeout_ms: 200
 decision_queue_capacity: 16
 # Optional receive-rate diagnostics (disabled by default).  The selected packet
-# can be: gimbal (legacy 0x5A), referee (0xAA type=0x01), unified (all 0xAA),
-# or all.  The frequency is printed once per interval_ms using valid CRC frames.
+# can be: gimbal (legacy 0x5A), log (0x5D), referee (0xAA type=0x01),
+# unified (all 0xAA), or all.  The frequency is printed once per interval_ms;
+# 0x5A/0xAA require valid CRC, while 0x5D counts complete 59-byte frames.
 # gimbal_rx_frequency:
 #   enabled: true
-#   packet: gimbal
+#   packet: gimbal       # gimbal / log / referee / unified / all
 #   interval_ms: 1000
 # Preserve the velocity selected by the navigation controller. Reductions for
 # special follow states are applied independently below.
@@ -84,6 +85,43 @@ yaw_kp: 0
 yaw_kd: 0
 pitch_kp: 0
 pitch_kd: 0
+
+
+#####-----gimbal日志参数-----#####
+# 下位机日志帧固定为 0x5D + 58 字节，共 59 字节，无 CRC。
+# enable: true = 完整读取后解析并输出；false = 完整读取后直接丢弃。默认false
+# 即使为 false，只要下位机发送 0x5D，也必须消费完整帧以保持串口同步。
+gimbal_log:
+  enable: false
+
+  # 最低严重程度，只输出数值大于等于该值的日志。
+  # 可选值：0 = low_info（协议 00，显示 [info]）；
+  #         1 = info    （协议 01，显示 [INFO]）；
+  #         2 = warning （协议 10，显示 [WARNING]）；
+  #         3 = error   （协议 11，显示 [ERROR]）。
+  min_severity: 2
+
+  # 模块白名单；[] 表示全部模块。
+  # 可选模块：general/common、imu、remoter、usb、root、
+  #           chassis/chassis_controller、gimbal/gimbal_controller、
+  #           shooter/shooter_controller。
+  modules: []
+
+  # Controller 子模块/扩展分组白名单；[] 表示全部。
+  # 可选项：mode（模式扩展）、motor、receive/rx、send/tx。
+  # 普通日志仅使用 motor、receive/rx、send/tx；mode 仅用于扩展日志。
+  # 仅对 chassis、gimbal、shooter controller 生效。
+  submodules: []
+
+  # 普通日志结果位筛选；可选值：all（成功和失败）、success（仅结果位 1）、
+  # failure（仅结果位 0）。扩展日志的首条“见下一条”没有独立结果位，始终
+  # 随满足严重程度和模块筛选的扩展事件输出。
+  result_filter: all
+
+  # 是否额外输出完整 59 字节原始包的十六进制内容。
+  # false = 只输出字典解码后的可读文本；true = 额外输出 [MCU-RAW]。
+  raw_packet: false
+
 
 #####-----tracker参数-----#####
 min_detect_count: 5

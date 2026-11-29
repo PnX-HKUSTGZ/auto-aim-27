@@ -36,8 +36,10 @@ bool write_serial_packet(serial::Serial & serial, Packet packet)
     reinterpret_cast<const uint8_t *>(&packet), sizeof(packet) - sizeof(packet.crc16));
   return serial.write(reinterpret_cast<const uint8_t *>(&packet), sizeof(packet)) == sizeof(packet);
 }
+
 }  // namespace
 Gimbal::Gimbal(const std::string & config_path)
+: gimbal_log_(tools::load(config_path)["gimbal_log"])
 {
   auto yaml = tools::load(config_path);
   auto com_port = tools::read<std::string>(yaml, "com_port");
@@ -64,6 +66,9 @@ Gimbal::Gimbal(const std::string & config_path)
       const auto packet = read_or<std::string>(frequency_yaml, "packet", "gimbal");
       if (packet == "gimbal" || packet == "gimbal_to_vision" || packet == "0x5a") {
         rx_frequency_packet_ = RxFrequencyPacket::GimbalToVision;
+      } else if (
+        packet == "log" || packet == "gimbal_log" || packet == "0x5d") {
+        rx_frequency_packet_ = RxFrequencyPacket::GimbalLog;
       } else if (
         packet == "referee" || packet == "referee_uplink" || packet == "0xaa:0x01") {
         rx_frequency_packet_ = RxFrequencyPacket::RefereeUplink;
@@ -304,6 +309,20 @@ bool Gimbal::read(uint8_t * buffer, size_t size)
   }
 }
 
+bool Gimbal::read_gimbal_log_packet()
+{
+  std::array<uint8_t, kGimbalLogPacketSize> packet{};
+  packet[0] = kGimbalLogMagic;
+
+  if (!read(packet.data() + 1, packet.size() - 1)) return false;
+
+  record_rx_packet(RxFrequencyPacket::GimbalLog, Clock::now());
+  // GimbalLog::submit() intentionally does nothing when enable=false, but the
+  // complete frame has already been consumed so the main protocol stays synced.
+  gimbal_log_.submit(packet);
+  return true;
+}
+
 void Gimbal::record_rx_packet(RxFrequencyPacket packet, Clock::time_point timestamp)
 {
   if (!rx_frequency_log_enabled_) return;
@@ -316,6 +335,9 @@ void Gimbal::record_rx_packet(RxFrequencyPacket packet, Clock::time_point timest
   switch (rx_frequency_packet_) {
     case RxFrequencyPacket::GimbalToVision:
       selected = packet == RxFrequencyPacket::GimbalToVision;
+      break;
+    case RxFrequencyPacket::GimbalLog:
+      selected = packet == RxFrequencyPacket::GimbalLog;
       break;
     case RxFrequencyPacket::RefereeUplink:
       selected = packet == RxFrequencyPacket::RefereeUplink;
@@ -352,6 +374,9 @@ void Gimbal::maybe_log_rx_frequency(Clock::time_point timestamp)
   switch (rx_frequency_packet_) {
     case RxFrequencyPacket::GimbalToVision:
       packet_name = "0x5A GimbalToVision";
+      break;
+    case RxFrequencyPacket::GimbalLog:
+      packet_name = "0x5D GimbalLog";
       break;
     case RxFrequencyPacket::RefereeUplink:
       packet_name = "0xAA type=0x01 RefereeUplink";
@@ -394,6 +419,18 @@ void Gimbal::read_thread()
     if (!read(&header, 1)) {
       error_count++;
       tools::logger()->debug("[Gimbal] read header failed, error_count={}", error_count);
+      continue;
+    }
+
+    // 下位机日志帧：固定 59 字节、无 CRC。无论 enable 是否开启，都必须消费完整帧；
+    // enable=false 时 read_gimbal_log_packet() 只读入临时缓冲后返回。
+    if (header == kGimbalLogMagic) {
+      if (read_gimbal_log_packet())
+        error_count = 0;
+      else {
+        ++error_count;
+        tools::logger()->debug("[Gimbal] gimbal log packet read failed.");
+      }
       continue;
     }
 

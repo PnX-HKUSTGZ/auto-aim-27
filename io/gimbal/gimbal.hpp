@@ -2,6 +2,7 @@
 #define IO__GIMBAL_HPP
 
 #include <Eigen/Geometry>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
@@ -15,6 +16,7 @@
 #include <tuple>
 #include <type_traits>
 
+#include "gimbal_log.hpp"
 #include "serial/serial.h"
 #include "tools/thread_safe_queue.hpp"
 
@@ -198,6 +200,7 @@ private:
   enum class RxFrequencyPacket
   {
     GimbalToVision,
+    GimbalLog,
     RefereeUplink,
     Unified,
     All
@@ -237,6 +240,9 @@ private:
   Clock::time_point nav_next_send_at_{};
   std::deque<DecisionCommand> decision_cmd_queue_;  // 由 tx_mutex_ 保护
 
+  // 日志帧始终由 read_thread_ 消费；解码和输出由独立模块负责。
+  GimbalLog gimbal_log_;
+
   Clock::duration vision_min_period_ = std::chrono::milliseconds(10);
   Clock::duration nav_min_period_ = std::chrono::milliseconds(20);
   Clock::duration vision_timeout_ = std::chrono::milliseconds(100);
@@ -260,6 +266,7 @@ private:
 
   bool read(uint8_t * buffer, size_t size);
   void read_thread();
+  bool read_gimbal_log_packet();
   bool read_unified_frame();
   void handle_unified_frame(uint8_t type, const uint8_t * payload, uint16_t length);
   void record_rx_packet(RxFrequencyPacket packet, Clock::time_point timestamp);

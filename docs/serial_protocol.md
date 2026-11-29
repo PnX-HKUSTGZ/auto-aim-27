@@ -1,9 +1,9 @@
 # 下位机通信协议（auto-aim ↔ MCU）
 
-> 与 MCU 对齐的是第 2 节的**新帧族 v1**；第 1 节现有帧保持不变，仅作背景。
+> 与 MCU 对齐的是第 2 节的**新帧族 v1**和第 3 节的下位机日志帧；第 1 节现有帧保持不变，仅作背景。
 > ROS 侧契约见决策仓库 `docs/INTERFACES.md`；位段含义见 `sentry_decision_core/referee_protocol.hpp`。
 > 规则依据：RoboMaster 2027 通信协议 V1.0.0 表 1-23（0x020D）与表 1-33（0x0120）。
-> 实现状态：上位机（auto-aim）已按 §2 实现帧收发；MCU 侧待实现。
+> 实现状态：上位机（auto-aim）已按 §2 实现帧收发，并按 §3 接收日志帧；MCU 侧需按约定发送日志帧。
 
 ## 1. 约定与现有帧
 
@@ -11,27 +11,28 @@
 - 字节序：全部小端。
 - 现有帧（**不变**）：
 
-| 头 | 方向 | 大小 | 用途 |
-| --- | --- | --- | --- |
+| 头       | 方向          | 大小 | 用途                                                         |
+| -------- | ------------- | ---- | ------------------------------------------------------------ |
 | `0x5A` | MCU → 上位机 | 54 B | IMU / 云台 + 裁判基础字段（血量 / 弹量 / `game_start` 等） |
-| `0xA5` | 上位机 → MCU | 28 B | 云台控制 |
-| `0xA6` | 上位机 → MCU | 28 B | 底盘速度 |
+| `0x5D` | MCU → 上位机 | 59 B | 下位机调试日志，见 §3；无 CRC                               |
+| `0xA5` | 上位机 → MCU | 28 B | 云台控制                                                     |
+| `0xA6` | 上位机 → MCU | 28 B | 底盘速度                                                     |
 
 - 旧 `0xA7`（4 B，仅 `ifreload`）已废弃，由 §2.3 取代。
 - 新帧以 `0xAA` 开头，与 `0x5A` 帧按首字节区分、共用同一串口。
 
-## 2. 目标协议 v1（需要 MCU 实现）
+## 2. 决策统一协议 v1（需要 MCU 实现）
 
 ### 2.1 帧格式
 
-| 偏移 | 类型 | 字段 | 说明 |
-| --- | --- | --- | --- |
-| 0 | uint8 | `magic` | `0xAA` |
-| 1 | uint8 | `version` | `0x01` |
-| 2 | uint8 | `type` | `0x01` 上行裁判 / `0x02` 下行决策 |
-| 3 | uint16 | `length` | payload 字节数 |
-| 5 | uint8[length] | `payload` | 见 §2.2–§2.3 |
-| 5+length | uint16 | `crc16` | 小端 |
+| 偏移     | 类型          | 字段        | 说明                                  |
+| -------- | ------------- | ----------- | ------------------------------------- |
+| 0        | uint8         | `magic`   | `0xAA`                              |
+| 1        | uint8         | `version` | `0x01`                              |
+| 2        | uint8         | `type`    | `0x01` 上行裁判 / `0x02` 下行决策 |
+| 3        | uint16        | `length`  | payload 字节数                        |
+| 5        | uint8[length] | `payload` | 见 §2.2–§2.3                       |
+| 5+length | uint16        | `crc16`   | 小端                                  |
 
 - **CRC-16/MCRF4XX**：poly `0x1021`（反射 `0x8408`）、init `0xFFFF`、输出不异或、小端；
   覆盖 `version` 到 payload 末字节（偏移 `1 ~ 4+length`）。
@@ -40,43 +41,43 @@
 
 ### 2.2 `type=0x01` 上行：裁判 / 自身（建议 10 Hz，payload 29 B）
 
-| 偏移 | 类型 | 字段 | 单位 / 说明 |
-| --- | --- | --- | --- |
-| 0 | uint8 | `game_status` | 0 未开始 / 1 准备 / 2 自检 / 3 倒计时 / 4 比赛中 / 5 结算 |
-| 1 | uint16 | `game_time_remaining` | s |
-| 3 | uint16 | `coin_remaining` | 己方金币 |
-| 5 | uint8 | `detect_color` | 红蓝方，编码待确认 |
-| 6 | uint8 | `flags` | bit0 `can_rebuild_outpost`，其余保留填 0 |
-| 7 | uint16 | `sentry_hp` | 己方哨兵血量 |
-| 9 | uint16 | `sentry_ammo` | 剩余发弹量 |
-| 11 | uint16 | `our_base_hp` | 己方基地血量 |
-| 13 | uint16 | `our_outpost_hp` | 己方前哨血量 |
-| 15 | uint16 | `enemy_base_hp` | 敌方基地血量 |
-| 17 | uint16 | `enemy_outpost_hp` | 敌方前哨血量 |
-| 19 | uint32 | `event_code` | 0x0101 场地事件原始值 |
-| 23 | uint32 | `sentry_info_1` | 0x020D 兑换 / 复活原始值 |
-| 27 | uint16 | `sentry_info_2` | 0x020D 脱战 / 姿态原始值 |
+| 偏移 | 类型   | 字段                    | 单位 / 说明                                               |
+| ---- | ------ | ----------------------- | --------------------------------------------------------- |
+| 0    | uint8  | `game_status`         | 0 未开始 / 1 准备 / 2 自检 / 3 倒计时 / 4 比赛中 / 5 结算 |
+| 1    | uint16 | `game_time_remaining` | s                                                         |
+| 3    | uint16 | `coin_remaining`      | 己方金币                                                  |
+| 5    | uint8  | `detect_color`        | 红蓝方，编码待确认                                        |
+| 6    | uint8  | `flags`               | bit0 `can_rebuild_outpost`，其余保留填 0                |
+| 7    | uint16 | `sentry_hp`           | 己方哨兵血量                                              |
+| 9    | uint16 | `sentry_ammo`         | 剩余发弹量                                                |
+| 11   | uint16 | `our_base_hp`         | 己方基地血量                                              |
+| 13   | uint16 | `our_outpost_hp`      | 己方前哨血量                                              |
+| 15   | uint16 | `enemy_base_hp`       | 敌方基地血量                                              |
+| 17   | uint16 | `enemy_outpost_hp`    | 敌方前哨血量                                              |
+| 19   | uint32 | `event_code`          | 0x0101 场地事件原始值                                     |
+| 23   | uint32 | `sentry_info_1`       | 0x020D 兑换 / 复活原始值                                  |
+| 27   | uint16 | `sentry_info_2`       | 0x020D 脱战 / 姿态原始值                                  |
 
 - `event_code` / `sentry_info_1` / `sentry_info_2`：MCU **直接转发原始字节，不用解析**，由上位机进行解析和处理。
-（本版暂不发送：`sentry_info_3`、雷达、队友位置、手动点等）
+  （本版暂不发送：`sentry_info_3`、雷达、队友位置、手动点等）
 
 ### 2.3 `type=0x02` 下行：决策命令（payload 9 B）
 
-| 偏移 | 类型 | 字段 | 说明 |
-| --- | --- | --- | --- |
-| 0 | uint32 | `request_id` | 请求序列号，仅用于日志关联；同一目标的重试复用 |
-| 4 | uint8 | `kind` | 动作类型，见下表 |
-| 5 | int32 | `value` | **协议累计目标值 / 电平位**，见下表 |
+| 偏移 | 类型   | 字段           | 说明                                           |
+| ---- | ------ | -------------- | ---------------------------------------------- |
+| 0    | uint32 | `request_id` | 请求序列号，仅用于日志关联；同一目标的重试复用 |
+| 4    | uint8  | `kind`       | 动作类型，见下表                               |
+| 5    | int32  | `value`      | **协议累计目标值 / 电平位**，见下表      |
 
 以下是 `kind` 字段的取值说明：
 
-| `kind` | 动作 | `value` 语义 | 对应 0x0120 |
-| --- | --- | --- | --- |
-| 1 | 本地兑换发弹量 | 本场累计已兑换发数（单调递增） | bit 2-12 |
-| 2 | 确认免费复活 | 电平：1 确认 / 0 清除 | bit 0 |
-| 3 | 兑换立即复活 | 电平：1 兑换 / 0 清除 | bit 1 |
-| 4 | 远程兑换发弹量 | 本场累计请求次数（单调递增，每次仅 +1） | bit 13-16 |
-| 5 | 远程兑换血量 | 本场累计请求次数（单调递增，每次仅 +1） | bit 17-20 |
+| `kind` | 动作           | `value` 语义                          | 对应 0x0120 |
+| -------- | -------------- | --------------------------------------- | ----------- |
+| 1        | 本地兑换发弹量 | 本场累计已兑换发数（单调递增）          | bit 2-12    |
+| 2        | 确认免费复活   | 电平：1 确认 / 0 清除                   | bit 0       |
+| 3        | 兑换立即复活   | 电平：1 兑换 / 0 清除                   | bit 1       |
+| 4        | 远程兑换发弹量 | 本场累计请求次数（单调递增，每次仅 +1） | bit 13-16   |
+| 5        | 远程兑换血量   | 本场累计请求次数（单调递增，每次仅 +1） | bit 17-20   |
 
 - 帧示例（request_id=101、kind=1、累计目标 150）：`AA 01 02 09 00 65 00 00 00 01 96 00 00 00 6A 13`。
 
@@ -129,15 +130,88 @@ MCU 维护一份 **4 字节的 0x0120 指令状态**，收到一条决策命令�
 ```yaml
 gimbal_rx_frequency:
   enabled: true
-  packet: gimbal       # gimbal / referee / unified / all
+  packet: gimbal       # gimbal / log / referee / unified / all
   interval_ms: 1000
 ```
 
 其中 `gimbal` 统计旧 `0x5A` 云台状态帧，`referee` 统计统一帧 `0xAA` 的 `type=0x01`，
-`unified` 统计所有 `0xAA` 统一帧，`all` 统计上述所有帧。也可将
-`gimbal_rx_frequency` 直接设为 `true`，使用默认的 `gimbal` 和 1 s 窗口。
+`log` 统计完整读取的 `0x5D` 日志帧，`unified` 统计所有 `0xAA` 统一帧，`all` 统计
+`0x5A`、`0x5D` 和所有 `0xAA` 帧。`0x5A` 和 `0xAA` 只统计 CRC 校验通过的帧；`0x5D`
+无 CRC，因此以完整读取 59 B 作为有效帧。也可将 `gimbal_rx_frequency` 直接设为 `true`，
+使用默认的 `gimbal` 和 1 s 窗口。
 
-## 3. 与 MCU 对齐清单
+## 3. 下位机日志上行协议（`0x5D`，可选调试通道）
+
+日志帧是独立于 `0x5A`、`0xAA` 的输入帧，不使用统一帧格式。建议 MCU 按需发送，
+上位机常态化监听；日志通道关闭时，上位机仍会消费完整帧以保持串口同步。
+
+### 3.1 固定帧格式
+
+整帧固定 59 B，全部字段小端，无 CRC：
+
+| 偏移 | 长度 | 类型           | 字段            | 说明                                 |
+| ---- | ---: | -------------- | --------------- | ------------------------------------ |
+| 0    |  1 B | `uint8`      | `magic`       | 固定 `0x5D`                        |
+| 1    |  2 B | `uint16`     | `packet_time` | MCU 毫秒时钟，单位 ms，按 60000 回绕 |
+| 3    | 56 B | `uint16[28]` | `slots`       | 28 个日志槽位，依槽位顺序处理        |
+
+每个槽位为一个小端 16 位字：
+
+```text
+bit 15       : valid
+bit 14..10   : time_offset（合法范围 0..19 ms）
+bit 9..8     : severity
+bit 7..5     : module
+bit 4..0     : code
+```
+
+`valid=0` 或时间偏移不在 `0..19` 时跳过该槽位。显示时间为
+`(packet_time + time_offset) % 60000`，格式为 `[SS.mmm]`。严重程度严格映射为：
+`00=[info]`、`01=[INFO]`、`10=[WARNING]`、`11=[ERROR]`。
+
+### 3.2 普通日志与扩展日志
+
+- 非 Controller 模块（`general=000`、`imu=001`、`remoter=010`、`usb=011`、`root=100`）：
+  `code` 按 `信息(4) + 结果(1)` 解码。
+- Controller 模块（`chassis=101`、`gimbal=110`、`shooter=111`）：
+  `code` 按 `子模块(2) + 信息(2) + 结果(1)` 解码。
+- Controller 的普通码 `00110` 是扩展标记，不按普通结果码解释。它必须与**物理相邻**的下一槽配对：
+  下一槽有效、时间偏移合法且 `module` 为 `0xx` 时，第二槽按分组解码并消费；否则输出“明细缺失”，
+  且不跨空槽或跨包寻找明细。
+- 扩展第二槽的 `module=000/001/010/011` 分别表示 `mode/motor/tx/rx`，显示时继承首槽的时间、等级和 Controller，
+  不把第二槽的模块显示成普通模块名。
+- 未定义普通码或扩展明细码保留 5 位二进制原码，分别显示为
+  `未定义日志码 0bXXXXX` 或 `未定义扩展明细码 0bXXXXX`。
+
+完整字典、扩展明细编码和保留码见 `log_decode(1).md`、`log_dic.md`；本文件只记录串口帧格式和收发行为。
+
+### 3.3 上位机配置与输出
+
+配置位于 `configs/sentry.yaml` 的 `gimbal_log`：
+
+```yaml
+gimbal_log:
+  enable: false       # false：读完整帧后丢弃；true：入队解析并输出
+  min_severity: 2     # 0 low_info / 1 info / 2 warning / 3 error
+  modules: []         # 空列表表示全部模块
+  submodules: []      # mode / motor / receive(rx) / send(tx)，空列表表示全部
+  result_filter: all  # all / success / failure，仅普通日志结果位使用
+  raw_packet: false   # true 时额外输出完整 59 B 十六进制包
+```
+
+启用后输出由独立日志线程完成，格式示例：
+
+```text
+[2026-11-29 18:51:38.457] [warning] [MCU]
+[01.004] [WARNING] [chassis] 见下一条
+[01.004] [WARNING] [chassis][motor] 左后轮反馈未就绪
+```
+
+`enable=false` 时不会解析、格式化或输出日志，但仍会在主接收线程中读取完整 59 B；
+`enable=true` 时主接收线程只将完整帧放入有界队列，字典解码和输出不占用主程序通信循环。
+下位机不发送 `0x5D` 时，现有 `0x5A`、`0xAA`、`0xA5`、`0xA6` 通信路径不发生改变。
+
+## 4. 与 MCU 对齐清单
 
 - [ ] `detect_color` 编码（0 / 1 分别代表哪方）。
 - [ ] MCU 能否直接转发裁判 `0x020D` 原始位段；`event_code` 是否有现成来源。
