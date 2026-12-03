@@ -38,6 +38,27 @@ const char * severity_text(uint8_t severity)
   return severity < 4 ? kLevels[severity] : "[UNKNOWN]";
 }
 
+const char * severity_color(uint8_t severity)
+{
+  // 与 spdlog 默认 stdout_color_sink 的 debug/info/warn/error 配色一致。
+  static constexpr const char * kColors[] = {
+    "\033[36m", "\033[32m", "\033[33m\033[1m", "\033[31m\033[1m"};
+  return severity < 4 ? kColors[severity] : "";
+}
+
+std::string colorize_severity(const std::string & value, uint8_t severity)
+{
+  if (severity >= 4) return value;
+  const std::string label = severity_text(severity);
+  const auto position = value.find(label);
+  if (position == std::string::npos) return value;
+
+  std::string result = value;
+  result.replace(
+    position, label.size(), fmt::format("{}{}\033[m", severity_color(severity), label));
+  return result;
+}
+
 const char * module_text(uint8_t module)
 {
   static constexpr const char * kModules[] = {
@@ -241,6 +262,22 @@ std::optional<std::string> independent_message(uint8_t module, uint8_t info, boo
     {"BMI270 服务报告其他故障", "BMI270 服务恢复正常"},
     {"BMI270 启动所需 CAN 资源不可用", "BMI270 启动所需 CAN 资源可用"},
     {"BMI270 接收队列发生丢帧", "BMI270 接收队列丢帧计数未再增加"}};
+  static constexpr const char * kRoot[][2] = {
+    {"运行状态主题初始化失败", "运行状态主题初始化成功"},
+    {"底盘反馈订阅无效或读取返回 invalid_arg", "底盘反馈订阅成功或通道恢复"},
+    {"root 初始化未完成或线程创建失败", "root 线程创建成功"},
+    {"", "遥控保留模式切换到 Relax"},
+    {"", "遥控保留模式切换到 Manual"},
+    {"", "预留给 Automatic 请求"},
+    {"", "遥控保留模式切换到 Patrol"},
+    {"", "成功发布切换到 Relax 的底盘命令"},
+    {"", "成功发布切换到 Manual 的底盘命令"},
+    {"", "预留给 Automatic 命令"},
+    {"", "成功发布切换到 Patrol 的底盘命令"},
+    {"已收到的新鲜底盘反馈变为过期", "首次收到新鲜底盘反馈或时效恢复"},
+    {"新鲜底盘反馈从就绪变为未就绪", "新鲜底盘反馈首次就绪或恢复就绪"},
+    {"底盘命令发布失败", "底盘命令已写入底盘输入主题"},
+    {"root 状态发布失败", "已更新 root 状态主题"}};
   const char * const (*table)[2] = nullptr;
   std::size_t size = 0;
   if (module == 3) {
@@ -252,6 +289,9 @@ std::optional<std::string> independent_message(uint8_t module, uint8_t info, boo
   } else if (module == 1) {
     table = kImu;
     size = std::size(kImu);
+  } else if (module == 4) {
+    table = kRoot;
+    size = std::size(kRoot);
   } else {
     return std::nullopt;
   }
@@ -404,12 +444,18 @@ void GimbalLog::decode_and_output(const Packet & packet)
                       static_cast<uint8_t>(value & 0x1F)};
   }
 
-  std::ostringstream text;
+  std::ostringstream plain_text;
+  std::ostringstream colored_text;
   int highest = 0;
   bool wrote = false;
   auto append = [&](const std::string & value, int severity) {
-    if (wrote) text << '\n';
-    text << value;
+    if (wrote) {
+      plain_text << "\n";
+      colored_text << "\n";
+    }
+    plain_text << "                          [MCU]  " << value;
+    colored_text << "                          [MCU]  "
+                 << colorize_severity(value, static_cast<uint8_t>(severity));
     wrote = true;
     highest = std::max(highest, severity);
   };
@@ -473,10 +519,13 @@ void GimbalLog::decode_and_output(const Packet & packet)
 
   if (raw_packet_) append(raw_text(packet), highest);
   if (!wrote) return;
-  if (highest >= 3) tools::logger()->error("[MCU]\n{}", text.str());
-  else if (highest == 2) tools::logger()->warn("[MCU]\n{}", text.str());
-  else if (highest == 1) tools::logger()->info("[MCU]\n{}", text.str());
-  else tools::logger()->debug("[MCU]\n{}", text.str());
+  const auto level = highest >= 3 ? spdlog::level::err
+                     : highest == 2 ? spdlog::level::warn
+                     : highest == 1 ? spdlog::level::info
+                                    : spdlog::level::debug;
+  tools::log_with_console_color(
+    level, fmt::format("[MCU]\n{}", plain_text.str()),
+    fmt::format("[MCU]\n{}", colored_text.str()));
 }
 
 void GimbalLog::output_loop()

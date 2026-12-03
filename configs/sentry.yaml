@@ -66,8 +66,8 @@ vision_timeout_ms: 100
 nav_timeout_ms: 200
 decision_queue_capacity: 16
 # Optional receive-rate diagnostics (disabled by default).  The selected packet
-# can be: gimbal (legacy 0x5A), log (0x5D), referee (0xAA type=0x01),
-# unified (all 0xAA), or all.  The frequency is printed once per interval_ms;
+# can be: gimbal (legacy 0x5A), log (0x5D), referee (0xAA type=0x01), unified (all 0xAA), or all.
+# The frequency is printed once per interval_ms;
 # 0x5A/0xAA require valid CRC, while 0x5D counts complete 59-byte frames.
 # gimbal_rx_frequency:
 #   enabled: true
@@ -99,7 +99,7 @@ gimbal_log:
   #         1 = info    （协议 01，显示 [INFO]）；
   #         2 = warning （协议 10，显示 [WARNING]）；
   #         3 = error   （协议 11，显示 [ERROR]）。
-  min_severity: 2
+  min_severity: 1
 
   # 模块白名单；[] 表示全部模块。
   # 可选模块：general/common、imu、remoter、usb、root、
