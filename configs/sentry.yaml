@@ -95,7 +95,7 @@ gimbal_log:
   enable: false
 
   # 最低严重程度，只输出数值大于等于该值的日志。
-  # 可选值：0 = low_info（协议 00，显示 [info]）；
+  # 可选值：0 = debug   （协议 00，显示 [DEBUG]）；
   #         1 = info    （协议 01，显示 [INFO]）；
   #         2 = warning （协议 10，显示 [WARNING]）；
   #         3 = error   （协议 11，显示 [ERROR]）。

@@ -34,7 +34,7 @@ bool is_controller(uint8_t module)
 
 const char * severity_text(uint8_t severity)
 {
-  static constexpr const char * kLevels[] = {"[info]", "[INFO]", "[WARNING]", "[ERROR]"};
+  static constexpr const char * kLevels[] = {"[DEBUG]", "[INFO]", "[WARNING]", "[ERROR]"};
   return severity < 4 ? kLevels[severity] : "[UNKNOWN]";
 }
 
@@ -123,7 +123,7 @@ int severity_code(const YAML::Node & node)
     } catch (...) {
     }
     const auto name = node.as<std::string>();
-    if (name == "low_info") return 0;
+    if (name == "debug" || name == "low_info") return 0;
     if (name == "info") return 1;
     if (name == "warning" || name == "warn") return 2;
     if (name == "error") return 3;

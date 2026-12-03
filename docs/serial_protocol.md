@@ -167,7 +167,7 @@ bit 4..0     : code
 
 `valid=0` 或时间偏移不在 `0..19` 时跳过该槽位。显示时间为
 `(packet_time + time_offset) % 60000`，格式为 `[SS.mmm]`。严重程度严格映射为：
-`00=[info]`、`01=[INFO]`、`10=[WARNING]`、`11=[ERROR]`。
+`00=[DEBUG]`、`01=[INFO]`、`10=[WARNING]`、`11=[ERROR]`。
 
 ### 3.2 普通日志与扩展日志
 
@@ -192,7 +192,7 @@ bit 4..0     : code
 ```yaml
 gimbal_log:
   enable: false       # false：读完整帧后丢弃；true：入队解析并输出
-  min_severity: 2     # 0 low_info / 1 info / 2 warning / 3 error
+  min_severity: 2     # 0 debug / 1 info / 2 warning / 3 error
   modules: []         # 空列表表示全部模块
   submodules: []      # mode / motor / receive(rx) / send(tx)，空列表表示全部
   result_filter: all  # all / success / failure，仅普通日志结果位使用
@@ -208,7 +208,7 @@ gimbal_log:
 ```
 
 在支持 ANSI 颜色的终端中，日志内层的严重程度标签使用与主程序 spdlog
-一致的颜色：`[info]` 青色、`[INFO]` 绿色、`[WARNING]` 粗体黄色、
+一致的颜色：`[DEBUG]` 青色、`[INFO]` 绿色、`[WARNING]` 粗体黄色、
 `[ERROR]` 粗体红色；写入 `logs/` 的日志仍为不含转义码的纯文本。
 
 `enable=false` 时不会解析、格式化或输出日志，但仍会在主接收线程中读取完整 59 B；
