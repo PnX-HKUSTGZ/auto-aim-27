@@ -104,8 +104,10 @@ int tiny_setup(TinySolver** solverp,
     work->gl = tinyMatrix::Zero(nx, N);
     work->yl = tinyMatrix::Zero(nu, N-1);
 
-    work->Q = (Q + rho * tinyMatrix::Identity(nx, nx)).diagonal();
-    work->R = (R + rho * tinyMatrix::Identity(nu, nu)).diagonal();
+    // 只存原始权重：线性参考项使用 Q/R 本身，Riccati 二次项由 precompute 内部统一加 rho，
+    // 避免这里与 precompute 各加一次导致缓存按 Q/R + 2*rho*I 建立
+    work->Q = Q.diagonal();
+    work->R = R.diagonal();
     work->Adyn = Adyn; // State transition matrix
     work->Bdyn = Bdyn; // Input matrix
     work->fdyn = fdyn; // Affine offset vector
@@ -123,7 +125,7 @@ int tiny_setup(TinySolver** solverp,
     work->iter = 0;
 
     // Initialize cache
-    status = tiny_precompute_and_set_cache(cache, Adyn, Bdyn, fdyn, work->Q.asDiagonal(), work->R.asDiagonal(), nx, nu, rho, verbose);
+    status = tiny_precompute_and_set_cache(cache, Adyn, Bdyn, fdyn, Q, R, nx, nu, rho, verbose);
     if (status) {
         return status;
     }

@@ -102,6 +102,13 @@ void Gimbal::send(
   bool control, bool fire, float yaw, float yaw_vel, float yaw_acc, float pitch, float pitch_vel,
   float pitch_acc)
 {
+  // Feedback uses degrees; commands use radians with the opposite pitch sign.
+  if (!control) {
+    const auto current = state();
+    yaw = tools::limit_rad(current.yaw * M_PI / 180.0);
+    pitch = -current.pitch * M_PI / 180.0;
+    yaw_vel = yaw_acc = pitch_vel = pitch_acc = 0;
+  }
   tx_data_.mode = control ? (fire ? 2 : 1) : 0;
   tx_data_.yaw = yaw;
   tx_data_.yaw_vel = yaw_vel;

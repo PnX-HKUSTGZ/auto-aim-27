@@ -309,6 +309,10 @@ int solve(TinySolver *solver)
         solver->work->zlnew = solver->work->u;
     }
 
+    // 首次计算前按当前 Xref/Uref 重建线性代价项，避免首次前向/后向使用上一轮(或零)代价，
+    // 防止参考轨迹刚更新时就因残差全零而误判收敛
+    update_linear_cost(solver);
+
     for (int i = 0; i < solver->settings->max_iter; i++)
     {
         // Solve linear system with Riccati and roll out to get new trajectory
