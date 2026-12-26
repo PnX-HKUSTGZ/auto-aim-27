@@ -3,6 +3,7 @@
 #include <Eigen/Dense>
 #include <Eigen/Geometry>
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <chrono>
 #include <cmath>
@@ -165,7 +166,11 @@ AxisFit fit_axis(
 
 MotionSample convert(const io::GimbalOrientationSample & sample, Phase phase)
 {
-  return {sample.q.normalized(), phase == Phase::Yaw ? sample.yaw : sample.pitch, sample.sequence};
+  // The serial protocol uses the opposite pitch sign from the vision/gimbal
+  // coordinate convention. Gimbal::send() performs the same conversion for
+  // commands. Positive gimbal pitch is rotation around +X: looking up.
+  const double joint = phase == Phase::Yaw ? sample.yaw : -sample.pitch;
+  return {sample.q.normalized(), joint, sample.sequence};
 }
 
 io::GimbalOrientationSample latest_valid(io::Gimbal & gimbal)
@@ -192,6 +197,8 @@ std::vector<MotionSample> capture_phase(
 {
   const char * name = phase == Phase::Yaw ? "yaw" : "pitch";
   const char * other = phase == Phase::Yaw ? "pitch" : "yaw";
+  const char * motion = phase == Phase::Yaw ? "水平向左或向右" : "向上或向下（抬头/低头）";
+  const char * positive = phase == Phase::Yaw ? "向左" : "向上（抬头）";
   wait_enter(fmt::format(
     "准备采集{}轴：保持{}轴不动。建议先记住当前姿态，按Enter开始。", name, other));
 
@@ -215,8 +222,8 @@ std::vector<MotionSample> capture_phase(
       const auto now = std::chrono::steady_clock::now();
       if (now - last_display >= 200ms && gimbal.latest_orientation(sample)) {
         fmt::print(
-          stderr, "\r实时反馈 yaw={:+.4f}, pitch={:+.4f}, 已采集{}帧    ", sample.yaw,
-          sample.pitch, samples.size());
+          stderr, "\r实时反馈 yaw(gimbal)={:+.4f}, pitch(gimbal)={:+.4f}, 已采集{}帧    ",
+          sample.yaw, -sample.pitch, samples.size());
         std::fflush(stderr);
         last_display = now;
       }
@@ -225,8 +232,9 @@ std::vector<MotionSample> capture_phase(
   });
 
   fmt::print(
-    "现在只转动{}轴，累计至少{:.1f}度；尽量让对应反馈角增大。完成后按Enter。\n", name,
-    min_total_degree);
+    "现在只让云台{}，累计至少{:.1f}度；保持另一轴不动，不要来回晃。"
+    "建议平稳{}，完成后按Enter。\n",
+    motion, min_total_degree, positive);
   std::string line;
   const bool input_ok = static_cast<bool>(std::getline(std::cin, line));
   stop = true;
@@ -263,6 +271,47 @@ Eigen::Matrix3d make_rotation(const Eigen::Vector3d & x_raw, const Eigen::Vector
   return rotation;
 }
 
+Eigen::Matrix3d nearest_ideal_rotation(const Eigen::Matrix3d & rotation)
+{
+  // Search the 24 proper signed permutation matrices. Maximizing trace(C^T R)
+  // is equivalent to minimizing the rotation angle between candidate C and R.
+  Eigen::Matrix3d best = Eigen::Matrix3d::Identity();
+  double best_score = -std::numeric_limits<double>::infinity();
+  std::array<int, 3> permutation{0, 1, 2};
+  do {
+    for (int sign_mask = 0; sign_mask < 8; ++sign_mask) {
+      Eigen::Matrix3d candidate = Eigen::Matrix3d::Zero();
+      for (int col = 0; col < 3; ++col) {
+        candidate(permutation[col], col) = (sign_mask & (1 << col)) ? -1.0 : 1.0;
+      }
+      if (candidate.determinant() < 0) continue;
+
+      const double score = (candidate.transpose() * rotation).trace();
+      if (score > best_score) {
+        best = candidate;
+        best_score = score;
+      }
+    }
+  } while (std::next_permutation(permutation.begin(), permutation.end()));
+  return best;
+}
+
+void print_yaml_matrix(
+  const char * key, const Eigen::Matrix3d & rotation, bool integer_elements = false)
+{
+  fmt::print("{}: [", key);
+  for (int row = 0; row < 3; ++row) {
+    for (int col = 0; col < 3; ++col) {
+      if (row != 0 || col != 0) fmt::print(", ");
+      if (integer_elements)
+        fmt::print("{:.0f}", rotation(row, col));
+      else
+        fmt::print("{:.12g}", rotation(row, col));
+    }
+  }
+  fmt::print("]\n");
+}
+
 void print_result(const AxisFit & pitch, const AxisFit & yaw, const Eigen::Matrix3d & rotation)
 {
   const double raw_axis_angle = degree(std::acos(std::clamp(pitch.axis.dot(yaw.axis), -1.0, 1.0)));
@@ -277,18 +326,18 @@ void print_result(const AxisFit & pitch, const AxisFit & yaw, const Eigen::Matri
     pitch.axis_rms_degree, pitch.feedback_correlation, yaw.axis.x(), yaw.axis.y(), yaw.axis.z(),
     yaw.motion_range_degree, yaw.axis_rms_degree, yaw.feedback_correlation, raw_axis_angle);
 
-  fmt::print("\n# row-major; v_imubody = R_gimbal2imubody * v_gimbal\n");
-  fmt::print("R_gimbal2imubody: [");
-  for (int row = 0; row < 3; ++row) {
-    for (int col = 0; col < 3; ++col) {
-      if (row != 0 || col != 0) fmt::print(", ");
-      fmt::print("{:.12g}", rotation(row, col));
-    }
-  }
-  fmt::print("]\n");
+  fmt::print("\n# 实测矩阵，row-major; v_imubody = R_gimbal2imubody * v_gimbal\n");
+  print_yaml_matrix("R_gimbal2imubody", rotation);
   fmt::print(
     "检查: det={:.12f}, ||R^T R-I||={:.3e}\n", rotation.determinant(),
     (rotation.transpose() * rotation - Eigen::Matrix3d::Identity()).norm());
+
+  const Eigen::Matrix3d ideal = nearest_ideal_rotation(rotation);
+  const double ideal_difference =
+    degree(Eigen::AngleAxisd(ideal.transpose() * rotation).angle());
+  fmt::print("\n# 最近的理想轴对齐矩阵，仅含0/1/-1；配置时仍应使用键R_gimbal2imubody\n");
+  print_yaml_matrix("R_gimbal2imubody_ideal", ideal, true);
+  fmt::print("理想矩阵与实测矩阵的旋转差: {:.3f}°\n", ideal_difference);
 
   if (pitch.axis_rms_degree > 2.0 || yaw.axis_rms_degree > 2.0) {
     fmt::print(stderr, "警告：旋转轴残差超过2度，建议保持另一轴不动并重新采集。\n");
@@ -306,8 +355,12 @@ MotionSample synthetic_sample(
   const Eigen::Matrix3d gimbal_rotation =
     Eigen::AngleAxisd(yaw, Eigen::Vector3d::UnitZ()).toRotationMatrix() *
     Eigen::AngleAxisd(pitch, Eigen::Vector3d::UnitX()).toRotationMatrix();
-  return {Eigen::Quaterniond(a * gimbal_rotation * a.transpose()),
-          phase == Phase::Yaw ? yaw : pitch, sequence};
+  io::GimbalOrientationSample raw;
+  raw.q = Eigen::Quaterniond(a * gimbal_rotation * a.transpose());
+  raw.yaw = yaw;
+  raw.pitch = -pitch;  // 0x5A protocol convention
+  raw.sequence = sequence;
+  return convert(raw, phase);
 }
 
 int self_test(double min_angle_degree, double min_total_degree)
