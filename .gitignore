@@ -4,6 +4,7 @@ build/
 Camera/
 logs/
 assets/img_with_q/
+assets/calibration_data/
 records/
 records_auto_buff_big/
 records_new/

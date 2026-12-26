@@ -7,13 +7,13 @@ YAML 配置。所有命令均从项目根目录运行。
 
 完整几何标定会得到以下五项配置参数：
 
-| 参数 | 含义 | 单位 | 是否固定 |
-|---|---|---|---|
-| `R_gimbal2imubody` | 同一向量从云台坐标表达转换到 IMU-body 坐标表达 | 无 | 固定 |
-| `camera_matrix` | 相机内参矩阵 | 像素 | 固定，但依赖图像分辨率 |
-| `distort_coeffs` | `[k1, k2, p1, p2, k3]` 畸变参数 | 无 | 固定 |
-| `R_camera2gimbal` | 相机坐标系到云台坐标系的旋转 | 无 | 固定 |
-| `t_camera2gimbal` | 相机原点在云台坐标系中的位置 | 米 | 固定 |
+| 参数                 | 含义                                           | 单位 | 是否固定               |
+| -------------------- | ---------------------------------------------- | ---- | ---------------------- |
+| `R_gimbal2imubody` | 同一向量从云台坐标表达转换到 IMU-body 坐标表达 | 无   | 固定                   |
+| `camera_matrix`    | 相机内参矩阵                                   | 像素 | 固定，但依赖图像分辨率 |
+| `distort_coeffs`   | `[k1, k2, p1, p2, k3]` 畸变参数              | 无   | 固定                   |
+| `R_camera2gimbal`  | 相机坐标系到云台坐标系的旋转                   | 无   | 固定                   |
+| `t_camera2gimbal`  | 相机原点在云台坐标系中的位置                   | 米   | 固定                   |
 
 当前云台坐标系定义为：
 
@@ -56,14 +56,14 @@ capture（固定标定板、改变云台姿态）
                          R_camera2gimbal + t_camera2gimbal
 ```
 
-| 可执行程序 | 作用 | 是否需要相机 | 是否需要 IMU 四元数 |
-|---|---|---:|---:|
-| `calibrate_gimbal_imu` | 标定云台机械轴到 IMU-body 的旋转 | 否 | 是 |
-| `capture` | 同步保存圆点板图像与四元数 | 是 | 是 |
-| `calibrate_camera` | 标定相机内参和畸变 | 否，读取已有图片 | 否 |
-| `calibrate_robotworld_handeye` | 标定相机到云台外参，并估计标定板世界位姿 | 否，读取已有数据 | 是，读取 `.txt` |
-| `calibrate_handeye` | 只标定相机到云台外参 | 否，读取已有数据 | 是，读取 `.txt` |
-| `split_video` | 同步裁剪 `.avi` 与姿态 `.txt`，不是正常标定主流程 | 否 | 否 |
+| 可执行程序                       | 作用                                                  |     是否需要相机 | 是否需要 IMU 四元数 |
+| -------------------------------- | ----------------------------------------------------- | ---------------: | ------------------: |
+| `calibrate_gimbal_imu`         | 标定云台机械轴到 IMU-body 的旋转                      |               否 |                  是 |
+| `capture`                      | 同步保存圆点板图像与四元数                            |               是 |                  是 |
+| `calibrate_camera`             | 标定相机内参和畸变                                    | 否，读取已有图片 |                  否 |
+| `calibrate_robotworld_handeye` | 标定相机到云台外参，并估计标定板世界位姿              | 否，读取已有数据 |   是，读取 `.txt` |
+| `calibrate_handeye`            | 只标定相机到云台外参                                  | 否，读取已有数据 |   是，读取 `.txt` |
+| `split_video`                  | 同步裁剪 `.avi` 与姿态 `.txt`，不是正常标定主流程 |               否 |                  否 |
 
 两个手眼程序是替代关系，不需要依次运行。
 
@@ -71,34 +71,21 @@ capture（固定标定板、改变云台姿态）
 
 建议区分两类配置。
 
-### 3.1 机器人实际运行配置
+### 3.1 `calibrate_gimbal_imu` 使用的配置
 
-例如：
-
-```text
-configs/standard3.yaml
-configs/sentry.yaml
-configs/uav.yaml
-```
-
-`calibrate_gimbal_imu` 应直接传入机器人实际运行配置。它只需要其中的串口参数：
+该程序本质上只需要 YAML 中的串口和波特率：
 
 ```yaml
 com_port: "/dev/ttyACM0"
 baud_rate: 115200  # 可省略，默认115200
 ```
 
-它不会读取该配置中已有的 `R_gimbal2imubody`，也不会打开相机。
+`baud_rate` 可以省略，默认值是 `115200`。通常直接传入当前机器人的配置文件即可；程序
+不会读取其中已有的 `R_gimbal2imubody`，也不会打开相机。
 
-### 3.2 标定工作配置
+### 3.2 相机标定配置
 
-可以复制 `configs/calibration.yaml`，例如：
-
-```bash
-cp configs/calibration.yaml configs/calibration_work.yaml
-```
-
-其中需要包含：
+相机内参与手眼标定统一使用仓库已有的 `configs/calibration.yaml`，其中需要包含：
 
 ```yaml
 # 对称圆点阵列：列数、行数、相邻圆心距离
@@ -130,8 +117,8 @@ camera_matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1]
 distort_coeffs: [0, 0, 0, 0, 0]
 ```
 
-标定完成后，再将最终参数复制到机器人实际运行配置。程序只向终端打印结果，不会自动
-覆盖任何 YAML。
+标定过程中直接修改 `configs/calibration.yaml` 中的占位值。全部标定完成后，再将最终
+参数复制到对应机器人的实际运行配置。程序只向终端打印结果，不会自动覆盖任何 YAML。
 
 ## 4. 编译标定程序
 
@@ -146,13 +133,14 @@ cmake --build build --target \
 
 ## 5. 第一步：标定 `R_gimbal2imubody`
 
-关闭所有占用同一串口的自瞄程序，确保云台可以安全转动，然后运行：
+关闭所有占用同一串口的自瞄程序，确保云台可以安全转动。传入的 YAML 只要包含
+`com_port` 和可选的 `baud_rate` 即可。例如哨兵使用：
 
 ```bash
-./build/calibrate_gimbal_imu configs/实际运行配置.yaml
+./build/calibrate_gimbal_imu configs/sentry.yaml
 ```
 
-例如：
+3 号步兵使用：
 
 ```bash
 ./build/calibrate_gimbal_imu configs/standard3.yaml
@@ -169,11 +157,11 @@ cmake --build build --target \
 
 可选参数：
 
-| 参数 | 默认值 | 用途 |
-|---|---:|---|
-| `--min-angle-degree` | `3.0` | 相对起始姿态小于此角度的样本不参与轴拟合 |
-| `--min-total-degree` | `25.0` | 每根机械轴必须达到的最小运动范围 |
-| `--self-test=true` | `false` | 不打开串口，使用模拟数据验证拟合算法 |
+| 参数                   |    默认值 | 用途                                     |
+| ---------------------- | --------: | ---------------------------------------- |
+| `--min-angle-degree` |   `3.0` | 相对起始姿态小于此角度的样本不参与轴拟合 |
+| `--min-total-degree` |  `25.0` | 每根机械轴必须达到的最小运动范围         |
+| `--self-test=true`   | `false` | 不打开串口，使用模拟数据验证拟合算法     |
 
 无硬件自检：
 
@@ -200,7 +188,7 @@ R_gimbal2imubody: [... 9个数 ...]
 
 同时写入：
 
-1. `configs/calibration_work.yaml`；
+1. `configs/calibration.yaml`；
 2. 最终要运行的机器人配置。
 
 该方法要求 IMU 固连在能够同时感受到 yaw 和 pitch 运动的云台刚体上。如果 IMU 只跟随
@@ -226,24 +214,26 @@ yaw、不跟随 pitch，就不存在一个能完整表示两轴姿态的固定 `
 准备与配置一致的对称圆点阵列。`pattern_cols` 和 `pattern_rows` 是圆心数量，
 `center_distance_mm` 是相邻圆心距离，不是圆点直径。
 
-为本次标定创建一个新的空目录：
+同一轮标定的数据放在一个总目录下，内参与手眼数据分别放在两个子目录。该总目录已经
+在 `.gitignore` 中排除：
 
 ```bash
-mkdir -p assets/calib_intrinsic_01
+mkdir -p assets/calibration_data/intrinsic \
+  assets/calibration_data/handeye
 ```
 
 运行：
 
 ```bash
-./build/capture configs/calibration_work.yaml \
-  --output-folder=assets/calib_intrinsic_01
+./build/capture configs/calibration.yaml \
+  --output-folder=assets/calibration_data/intrinsic
 ```
 
 参数含义：
 
-| 参数 | 用途 |
-|---|---|
-| 第一个位置参数 | 相机、串口和圆点板配置 |
+| 参数                         | 用途                                  |
+| ---------------------------- | ------------------------------------- |
+| 第一个位置参数               | 相机、串口和圆点板配置                |
 | `--output-folder` / `-o` | 保存连续编号的 `N.jpg` 和 `N.txt` |
 
 窗口中按 `s` 保存，按 `q` 退出。内参图像需要覆盖画面中心、四角、不同距离和不同倾角。
@@ -255,16 +245,16 @@ mkdir -p assets/calib_intrinsic_01
 ## 7. 第三步：计算相机内参和畸变
 
 ```bash
-./build/calibrate_camera assets/calib_intrinsic_01 \
-  --config-path=configs/calibration_work.yaml
+./build/calibrate_camera assets/calibration_data/intrinsic \
+  --config-path=configs/calibration.yaml
 ```
 
 参数含义：
 
-| 参数 | 用途 |
-|---|---|
-| 第一个位置参数 | 包含连续编号 `N.jpg` 的输入目录 |
-| `--config-path` / `-c` | 读取圆点板行列数和圆心距离 |
+| 参数                       | 用途                              |
+| -------------------------- | --------------------------------- |
+| 第一个位置参数             | 包含连续编号 `N.jpg` 的输入目录 |
+| `--config-path` / `-c` | 读取圆点板行列数和圆心距离        |
 
 程序逐张显示圆点检测结果，按任意键处理下一张。失败图片会被跳过。最终打印：
 
@@ -275,18 +265,17 @@ distort_coeffs: [... 5个数 ...]
 ```
 
 当前实现使用 `CALIB_FIX_K3`，因此第五个畸变参数 `k3` 固定为零。将两项结果写入
-`configs/calibration_work.yaml`。最终确认后也要写入机器人实际运行配置。
+`configs/calibration.yaml`。最终确认后也要写入机器人实际运行配置。
 
 内参严格依赖图像分辨率、镜头焦距和对焦状态；改变这些条件后必须重新标定。
 
 ## 8. 第四步：采集手眼标定数据
 
-固定标定板，采集过程中不能移动标定板。新建另一个空目录：
+固定标定板，采集过程中不能移动标定板。使用手眼数据子目录：
 
 ```bash
-mkdir -p assets/calib_handeye_01
-./build/capture configs/calibration_work.yaml \
-  --output-folder=assets/calib_handeye_01
+./build/capture configs/calibration.yaml \
+  --output-folder=assets/calibration_data/handeye
 ```
 
 保持圆点板清晰可见，改变云台 yaw 和 pitch 后保存多组姿态。姿态应覆盖充分的角度变化，
@@ -295,7 +284,7 @@ mkdir -p assets/calib_handeye_01
 
 ## 9. 第五步：计算相机到云台外参
 
-运行前，`configs/calibration_work.yaml` 必须已经包含正确的：
+运行前，`configs/calibration.yaml` 必须已经包含正确的：
 
 ```yaml
 R_gimbal2imubody: [...]
@@ -306,8 +295,8 @@ distort_coeffs: [...]
 ### 9.1 联合 Robot-World/Hand-Eye，推荐
 
 ```bash
-./build/calibrate_robotworld_handeye assets/calib_handeye_01 \
-  --config-path=configs/calibration_work.yaml
+./build/calibrate_robotworld_handeye assets/calibration_data/handeye \
+  --config-path=configs/calibration.yaml
 ```
 
 它同时估计：
@@ -320,18 +309,18 @@ distort_coeffs: [...]
 ### 9.2 普通 Hand-Eye
 
 ```bash
-./build/calibrate_handeye assets/calib_handeye_01 \
-  --config-path=configs/calibration_work.yaml
+./build/calibrate_handeye assets/calibration_data/handeye \
+  --config-path=configs/calibration.yaml
 ```
 
 它只估计相机到云台外参，不输出标定板世界位姿。
 
 两个程序的参数相同：
 
-| 参数 | 用途 |
-|---|---|
-| 第一个位置参数 | 包含配对 `N.jpg`、`N.txt` 的输入目录 |
-| `--config-path` / `-c` | 读取圆点板、IMU 换基、内参和畸变参数 |
+| 参数                       | 用途                                     |
+| -------------------------- | ---------------------------------------- |
+| 第一个位置参数             | 包含配对 `N.jpg`、`N.txt` 的输入目录 |
+| `--config-path` / `-c` | 读取圆点板、IMU 换基、内参和畸变参数     |
 
 将最终输出写入机器人实际运行配置：
 

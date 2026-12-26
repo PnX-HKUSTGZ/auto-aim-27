@@ -25,7 +25,7 @@ const std::string keys =
   "{self-test          | false | 运行无硬件算法自检}"
   "{min-angle-degree   | 3.0   | 单个有效相对旋转的最小角度}"
   "{min-total-degree   | 25.0  | 每个机械轴要求的最小运动范围}"
-  "{@config-path       |       | 当前机器人实际运行的yaml配置文件路径}";
+  "{@config-path       |       | 包含com_port和baud_rate的yaml配置文件路径}";
 
 enum class Phase
 {
@@ -347,7 +347,7 @@ int main(int argc, char * argv[])
 
   const auto config_path = cli.get<std::string>(0);
   if (config_path.empty()) {
-    fmt::print(stderr, "请传入当前自瞄实际使用的yaml配置文件；本程序不需要相机标定配置。\n");
+    fmt::print(stderr, "请传入包含com_port和可选baud_rate的yaml配置文件。\n");
     cli.printMessage();
     return 1;
   }
