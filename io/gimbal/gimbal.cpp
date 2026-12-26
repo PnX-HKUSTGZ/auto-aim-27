@@ -198,13 +198,16 @@ Eigen::Quaterniond Gimbal::q(std::chrono::steady_clock::time_point t)
 
     auto [q_a, t_a] = a;
     auto [q_b, t_b] = b;
-    auto t_ab = tools::delta_time(t_a, t_b);
+    // delta_time(a, b) returns a - b. Keep both intervals positive for
+    // t_a < t <= t_b so q(t) searches the queue and interpolates at the image
+    // timestamp instead of returning the oldest buffered quaternion.
+    auto t_ab = tools::delta_time(t_b, t_a);
     if (t_ab <= 0.0) {
       last_q_ = q_a;
       return q_a;
     }
 
-    auto t_ac = tools::delta_time(t_a, t);
+    auto t_ac = tools::delta_time(t, t_a);
     auto k = t_ac / t_ab;
     Eigen::Quaterniond q_c = q_a.slerp(k, q_b).normalized();
     if (t < t_a) {
