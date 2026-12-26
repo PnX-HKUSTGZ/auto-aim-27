@@ -132,6 +132,18 @@ enum class GimbalMode
   BIG_BUFF     // 大符
 };
 
+// A snapshot from one valid 0x5A packet. Unlike q(t), this API does not consume
+// the interpolation queue, so diagnostics and calibration always see the newest
+// received orientation instead of working through old buffered samples.
+struct GimbalOrientationSample
+{
+  Eigen::Quaterniond q = Eigen::Quaterniond::Identity();
+  std::chrono::steady_clock::time_point timestamp{};
+  float yaw = 0;
+  float pitch = 0;
+  uint64_t sequence = 0;
+};
+
 struct GimbalState
 {
   float yaw;
@@ -178,6 +190,7 @@ public:
   RefereeState referee_state() const;
   std::string str(GimbalMode mode) const;
   Eigen::Quaterniond q(std::chrono::steady_clock::time_point t);
+  bool latest_orientation(GimbalOrientationSample & sample) const;
 
   void send(
     bool control, bool fire, float yaw, float yaw_vel, float yaw_acc, float pitch, float pitch_vel,
@@ -220,6 +233,7 @@ private:
   GimbalMode mode_ = GimbalMode::IDLE;
   GimbalState state_{};
   Eigen::Quaterniond last_q_ = Eigen::Quaterniond::Identity();
+  GimbalOrientationSample latest_orientation_{};
   RefereeState referee_state_{};
   tools::ThreadSafeQueue<std::tuple<Eigen::Quaterniond, std::chrono::steady_clock::time_point>>
     queue_{1000};

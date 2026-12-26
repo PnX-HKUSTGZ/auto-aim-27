@@ -221,6 +221,14 @@ Eigen::Quaterniond Gimbal::q(std::chrono::steady_clock::time_point t)
   return last_q_;
 }
 
+bool Gimbal::latest_orientation(GimbalOrientationSample & sample) const
+{
+  std::lock_guard<std::mutex> lock(state_mutex_);
+  if (latest_orientation_.sequence == 0) return false;
+  sample = latest_orientation_;
+  return true;
+}
+
 void Gimbal::send(const VisionToGimbal & command)
 {
   {
@@ -473,6 +481,11 @@ void Gimbal::read_thread()
     state_.pitch_vel = rx_data_.pitch_vel;
     state_.bullet_speed = rx_data_.bullet_speed;
     state_.bullet_count = rx_data_.bullet_count;
+    latest_orientation_.q = q;
+    latest_orientation_.timestamp = t;
+    latest_orientation_.yaw = rx_data_.yaw;
+    latest_orientation_.pitch = rx_data_.pitch;
+    ++latest_orientation_.sequence;
 
     referee_state_.sequence++;
     referee_state_.detect_color = rx_data_.detect_color;
