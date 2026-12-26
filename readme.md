@@ -1,12 +1,12 @@
 # Auto Aim New 项目文档
 
 ## 本项目亮点
-- 无ROS依赖*，新同学无需学习ROS相关知识就能上手自瞄。
+- 自瞄核心可不依赖 ROS 2 构建，新同学无需学习 ROS 相关知识即可调试自瞄；ROS 2 仅用于完整哨兵的决策与导航通信。
 - 完整工作流，包含开发、编译、调试、部署全流程。
 - 模块化架构，包含各模块的功能说明、代码实现、以及独立的测试程序。
 - 我们提出了“轨迹视角下的自瞄理论”，并据此设计了“自瞄轨迹规划算法”。相比传统自瞄决策算法，该算法实现更简洁、调试更方便、效果更好，击杀时间仅需10s（300HP，14rad/s，2m）。该理论也为后续自瞄技术的改进提供了方向。
 
-*为实现哨兵“追击”功能，本项目预留了与导航通信的ROS接口。
+*完整哨兵模式通过 ROS 2 与决策、导航通信；仅自瞄模式使用空通信接口。
 
 
 ## 1 功能介绍
@@ -76,17 +76,27 @@ IMU型号：使用C板内置BMI088作为IMU\
         screen
     ```
 
-2. 编译：·
+2. 编译：
     ```bash
-    cmake -B build
-    make -C build/ -j`4`
+    cmake -S . -B build
+    cmake --build build -j4
     ```
+
+    CMake 默认检查完整哨兵所需的 ROS 2 和 `sentry_interfaces`。依赖齐全时会生成完整的 `sentry*` 主程序和 ROS 通信测试；缺少依赖时会在警告中列出缺失包和受影响目标，但不会阻止其他兵种、标定程序与普通测试的配置和构建。缺少依赖时，默认构建会跳过这些目标；显式构建对应的 `sentry*` 或 ROS 通信测试目标会打印所需依赖并失败，不会生成空可执行文件。
+
+    如果当前环境需要运行哨兵自瞄，但不需要决策和导航通信：
+    ```bash
+    cmake -S . -B build -DSENTRY_AIM_ONLY=ON
+    cmake --build build -j4
+    ```
+
+    仅自瞄模式仍生成四个 `sentry*` 主程序，但使用空 ROS 通信后端。两种模式都使用 `build` 目录。`SENTRY_AIM_ONLY` 会缓存在 `build/CMakeCache.txt` 中；删除 `build` 后重新配置会恢复默认值 `OFF`，也可以在加载 ROS 2 和决策工作区后通过 `-DSENTRY_AIM_ONLY=OFF` 显式切回完整哨兵模式。
 
     若 g2o、Sophus、Ceres 安装在自定义目录，首次配置时指定安装前缀：
     ```bash
-    cmake -B build -DCMAKE_PREFIX_PATH=/path/to/third_party_install
+    cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/third_party_install
     ```
-    将路径替换为实际安装目录。该路径保存在 `build/CMakeCache.txt` 中，后续可直接执行 `cmake -B build`。
+    将路径替换为实际安装目录。该路径保存在 `build/CMakeCache.txt` 中，后续可直接执行 `cmake -S . -B build`。
 
 3. 运行demo:
     ```bash

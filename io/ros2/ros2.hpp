@@ -3,6 +3,7 @@
 
 #include <Eigen/Dense>
 
+#include <cstdio>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -61,7 +62,12 @@ private:
 #else
   ROS2() = default;
 
-  explicit ROS2(Gimbal &) {}
+  explicit ROS2(Gimbal &)
+  {
+    std::fputs(
+      "[sentry] AIM-ONLY mode: ROS 2 decision and navigation bridges are disabled.\n",
+      stderr);
+  }
 
   ~ROS2() = default;
 

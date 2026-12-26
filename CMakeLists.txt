@@ -6,6 +6,48 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_BUILD_TYPE Release)
 message(STATUS "--------------------CMAKE_BUILD_TYPE: ${CMAKE_BUILD_TYPE}--------------------")
 
+option(
+  SENTRY_AIM_ONLY
+  "Build sentry without ROS 2 decision and navigation integration"
+  OFF)
+
+set(SENTRY_ROS2_AVAILABLE OFF)
+set(_sentry_ros2_dependencies
+    ament_cmake
+    rclcpp
+    std_msgs
+    geometry_msgs
+    std_srvs
+    rosidl_typesupport_cpp
+    sentry_interfaces)
+
+if(SENTRY_AIM_ONLY)
+  message(STATUS "Sentry mode: AIM ONLY (ROS 2 decision/navigation integration disabled)")
+else()
+  set(_sentry_missing_dependencies)
+  foreach(package IN LISTS _sentry_ros2_dependencies)
+    find_package(${package} QUIET)
+    if(NOT ${package}_FOUND)
+      list(APPEND _sentry_missing_dependencies ${package})
+    endif()
+  endforeach()
+
+  if(_sentry_missing_dependencies)
+    string(JOIN ", " SENTRY_MISSING_DEPENDENCIES_TEXT ${_sentry_missing_dependencies})
+    message(WARNING
+      "Full sentry targets are unavailable.\n"
+      "Missing dependencies: ${SENTRY_MISSING_DEPENDENCIES_TEXT}\n"
+      "Affected targets: sentry, sentry_bp, sentry_debug, sentry_multithread, "
+      "publish_test, subscribe_test\n"
+      "Other robot targets remain available. Source the ROS 2 environment and "
+      "../sentry_decision_RM27/install/setup.bash, or configure with "
+      "-DSENTRY_AIM_ONLY=ON.")
+  else()
+    set(SENTRY_ROS2_AVAILABLE ON)
+    message(STATUS "Sentry mode: FULL (ROS 2 decision/navigation integration enabled)")
+  endif()
+endif()
+
 find_package(OpenCV REQUIRED)
 find_package(fmt REQUIRED)
 find_package(Eigen3 REQUIRED)
@@ -69,8 +111,7 @@ add_executable(mt_auto_aim_debug src/mt_auto_aim_debug.cpp)
 add_executable(auto_buff_debug src/auto_buff_debug.cpp)
 add_executable(auto_buff_debug_mpc src/auto_buff_debug_mpc.cpp)
 
-# Foxglove transport is linked into visualizers, sentry (when ROS 2 is available),
-# and visualization tests.
+# Foxglove transport is linked into visualizers, sentry, and visualization tests.
 find_package(Boost 1.70 REQUIRED)
 find_package(Threads REQUIRED)
 file(READ "${PROJECT_SOURCE_DIR}/assets/foxglove/SceneUpdate.json" FOXGLOVE_SCENE_SCHEMA)
@@ -171,31 +212,40 @@ target_link_libraries(planner_test ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim too
 add_executable(planner_test_offline tests/planner_test_offline.cpp)
 target_link_libraries(planner_test_offline ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim tools io)
 
-# 检查 ROS 环境
-find_package(ament_cmake REQUIRED)
-find_package(rclcpp REQUIRED)
-find_package(std_msgs REQUIRED)
-find_package(geometry_msgs REQUIRED)
-find_package(std_srvs REQUIRED)
-find_package(rosidl_typesupport_cpp REQUIRED)
-# find_package(sp_msgs QUIET) 同济导航的自定义消息，未开源
-
 function(add_sentry_executable target source)
     add_executable(${target} ${source})
-    ament_target_dependencies(${target} rclcpp std_msgs geometry_msgs std_srvs)
+    if(SENTRY_ROS2_AVAILABLE)
+        target_link_libraries(${target} sentry_ros2)
+    endif()
     target_link_libraries(${target} ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim omniperception tools io)
 endfunction()
 
-# 只有在找到 ROS 环境时才会添加 ROS2 测试目标
-if(ament_cmake_FOUND AND rclcpp_FOUND AND std_msgs_FOUND AND geometry_msgs_FOUND AND std_srvs_FOUND AND rosidl_typesupport_cpp_FOUND)
-    # 编译 ROS2 测试目标
+function(add_unavailable_sentry_target target)
+    add_custom_target(${target}
+        COMMAND ${CMAKE_COMMAND} -E cmake_echo_color --red
+            "Target '${target}' is unavailable; missing: ${SENTRY_MISSING_DEPENDENCIES_TEXT}"
+        COMMAND ${CMAKE_COMMAND} -E echo
+            "Source ROS 2 and ../sentry_decision_RM27/install/setup.bash, or configure with -DSENTRY_AIM_ONLY=ON."
+        COMMAND ${CMAKE_COMMAND} -E false
+        VERBATIM)
+endfunction()
+
+if(SENTRY_AIM_ONLY OR SENTRY_ROS2_AVAILABLE)
     add_sentry_executable(sentry src/sentry.cpp)
     target_sources(sentry PRIVATE tasks/auto_aim/auto_aim_scene.cpp)
-    target_link_libraries(sentry PRIVATE buff_visualization)
+    target_link_libraries(sentry buff_visualization)
     add_sentry_executable(sentry_bp src/sentry_bp.cpp)
     add_sentry_executable(sentry_debug src/sentry_debug.cpp)
     add_sentry_executable(sentry_multithread src/sentry_multithread.cpp)
+else()
+    add_unavailable_sentry_target(sentry)
+    add_unavailable_sentry_target(sentry_bp)
+    add_unavailable_sentry_target(sentry_debug)
+    add_unavailable_sentry_target(sentry_multithread)
+endif()
 
+# ROS 2 通信测试只在完整哨兵模式下有意义。
+if(SENTRY_ROS2_AVAILABLE)
     add_executable(publish_test tests/publish_test.cpp)
     add_executable(subscribe_test tests/subscribe_test.cpp)
     # add_executable(topic_loop_test tests/topic_loop_test.cpp) sp_msgs强依赖，暂不处理
@@ -204,9 +254,10 @@ if(ament_cmake_FOUND AND rclcpp_FOUND AND std_msgs_FOUND AND geometry_msgs_FOUND
     ament_target_dependencies(subscribe_test rclcpp)
     # ament_target_dependencies(topic_loop_test rclcpp)
 
-    target_link_libraries(publish_test ${OpenCV_LIBS} fmt::fmt tools io auto_aim)
-    target_link_libraries(subscribe_test ${OpenCV_LIBS} fmt::fmt tools io)
+    target_link_libraries(publish_test ${OpenCV_LIBS} fmt::fmt tools io auto_aim sentry_ros2)
+    target_link_libraries(subscribe_test ${OpenCV_LIBS} fmt::fmt tools io sentry_ros2)
     # target_link_libraries(topic_loop_test ${OpenCV_LIBS} fmt::fmt tools io)
-else()
-    message(STATUS "ROS2 environment not found, skipping ROS2-related code.")
+elseif(NOT SENTRY_AIM_ONLY)
+    add_unavailable_sentry_target(publish_test)
+    add_unavailable_sentry_target(subscribe_test)
 endif()
