@@ -444,7 +444,8 @@ Json AutoAimVisualizer::make_scene(
   const double math_yaw = tools::limit_rad(yaw + kPi / 2);
   const double horizontal_distance = target_horizontal_distance(targets, math_yaw);
   if (horizontal_distance > 0.0 && std::isfinite(pitch)) {
-    // Planner/Gimbal command convention is muzzle-up negative.
+    // Planner command convention is muzzle-up positive. Gimbal::send flips
+    // the sign only for the serial packet sent to the controller.
     add_ballistic_trajectory(
       scene, {bullet_speed, math_yaw, pitch, horizontal_distance, air_resistance_}, timestamp);
   }

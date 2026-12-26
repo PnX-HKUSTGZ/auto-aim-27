@@ -69,7 +69,8 @@ add_executable(mt_auto_aim_debug src/mt_auto_aim_debug.cpp)
 add_executable(auto_buff_debug src/auto_buff_debug.cpp)
 add_executable(auto_buff_debug_mpc src/auto_buff_debug_mpc.cpp)
 
-# Foxglove transport is linked only into the debug visualizers and visualization tests.
+# Foxglove transport is linked into visualizers, sentry (when ROS 2 is available),
+# and visualization tests.
 find_package(Boost 1.70 REQUIRED)
 find_package(Threads REQUIRED)
 file(READ "${PROJECT_SOURCE_DIR}/assets/foxglove/SceneUpdate.json" FOXGLOVE_SCENE_SCHEMA)
@@ -189,6 +190,8 @@ endfunction()
 if(ament_cmake_FOUND AND rclcpp_FOUND AND std_msgs_FOUND AND geometry_msgs_FOUND AND std_srvs_FOUND AND rosidl_typesupport_cpp_FOUND)
     # 编译 ROS2 测试目标
     add_sentry_executable(sentry src/sentry.cpp)
+    target_sources(sentry PRIVATE tasks/auto_aim/auto_aim_scene.cpp)
+    target_link_libraries(sentry PRIVATE buff_visualization)
     add_sentry_executable(sentry_bp src/sentry_bp.cpp)
     add_sentry_executable(sentry_debug src/sentry_debug.cpp)
     add_sentry_executable(sentry_multithread src/sentry_multithread.cpp)

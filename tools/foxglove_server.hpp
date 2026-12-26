@@ -24,7 +24,8 @@ public:
     std::string json;
   };
   FoxgloveServer(
-    const std::string & host, std::uint16_t port, const std::vector<Channel> & channels);
+    const std::string & host, std::uint16_t port, const std::vector<Channel> & channels,
+    const std::string & server_name = "auto_buff_debug_mpc");
   ~FoxgloveServer();
   FoxgloveServer(const FoxgloveServer &) = delete;
   FoxgloveServer & operator=(const FoxgloveServer &) = delete;

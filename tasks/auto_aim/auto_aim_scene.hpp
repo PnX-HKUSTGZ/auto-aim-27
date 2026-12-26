@@ -19,8 +19,9 @@ public:
   explicit AutoAimVisualizer(double air_resistance);
 
   // yaw/pitch are the Planner/Gimbal command angles in radians (muzzle-up
-  // pitch is negative). yaw is measured from the gimbal +Y axis and is converted
-  // back to the mathematical azimuth (measured from +X) before drawing.
+  // pitch is positive; Gimbal::send applies the serial sign conversion).
+  // yaw is measured from the gimbal +Y axis and is converted back to the
+  // mathematical azimuth (measured from +X) before drawing.
   // attitude rotates the gimbal frame into the world frame.
   // observed_armors must be solved by Solver; their poses are already in world.
   // All ballistic conversion and sampling stays inside this visualization module.

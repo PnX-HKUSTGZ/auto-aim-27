@@ -1,5 +1,31 @@
 # 自瞄世界系可视化
 
+## sentry 主程序
+
+`sentry` 也支持同一套 Foxglove 链路，但默认关闭，避免生产启动时主动监听网络端口。
+构建后从项目根目录启动：
+
+```bash
+mkdir -p logs
+cmake --build build --target sentry -j2
+./build/sentry configs/sentry.yaml --foxglove=true
+```
+
+默认连接地址为 `ws://127.0.0.1:8765`。远程查看时让服务端监听所有网卡，Foxglove
+客户端填写服务端实际 IP：
+
+```bash
+./build/sentry configs/sentry.yaml \
+  --foxglove=true --foxglove-host=0.0.0.0 --foxglove-port=8765
+```
+
+服务端会发布 `/auto_aim/targets`、`/auto_aim/transforms` 和
+`/auto_aim/camera_transform`。在 Foxglove 3D 面板中将 Fixed frame 和 Display frame
+都设置为 `world`，并启用这三个话题。`sentry` 的场景发布使用与
+`auto_aim_debug_mpc` 相同的 `AutoAimVisualizer`，因此实体、坐标系和弹道含义保持一致。
+`sentry` 的换基和相机外参读取 `configs/sentry.yaml`；下文提到的 standard3 数值只用于
+说明调试程序的具体配置，并不是 `sentry` 的硬编码参数。
+
 `auto_aim_debug_mpc` 的 `/auto_aim/targets` 发布三维场景，
 `/auto_aim/transforms` 发布 `world → gimbal` 变换，
 `/auto_aim/camera_transform` 发布 `gimbal → camera` 固定外参。

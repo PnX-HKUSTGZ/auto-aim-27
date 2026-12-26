@@ -43,21 +43,21 @@ struct Session : std::enable_shared_from_this<Session>
   Session(tcp::socket socket, const std::set<std::uint32_t> & channels)
   : ws(std::move(socket)), channel_ids(channels) {}
 
-  void start(const std::string & advertisement)
+  void start(const std::string & server_info, const std::string & advertisement)
   {
     ws.set_option(websocket::stream_base::timeout::suggested(beast::role_type::server));
     ws.set_option(websocket::stream_base::decorator([](websocket::response_type & response) {
       response.set(beast::http::field::sec_websocket_protocol, "foxglove.websocket.v1");
     }));
     ws.read_message_max(64 * 1024);
-    ws.async_accept([self = shared_from_this(), advertisement](beast::error_code ec) {
-      if (ec) return;
-      self->ready = true;
-      self->enqueue(false, Json({{"op", "serverInfo"}, {"name", "auto_buff_debug_mpc"},
-                                {"capabilities", Json::array()}}).dump());
-      self->enqueue(false, advertisement);
-      self->read();
-    });
+    ws.async_accept(
+      [self = shared_from_this(), server_info, advertisement](beast::error_code ec) {
+        if (ec) return;
+        self->ready = true;
+        self->enqueue(false, server_info);
+        self->enqueue(false, advertisement);
+        self->read();
+      });
   }
 
   void stop()
@@ -153,6 +153,7 @@ struct FoxgloveServer::Impl
   asio::steady_timer timer{context};
   std::thread thread;
   std::vector<std::weak_ptr<Session>> sessions;
+  std::string server_info;
   std::string advertisement;
   std::set<std::uint32_t> channel_ids;
   std::mutex mutex;
@@ -161,7 +162,7 @@ struct FoxgloveServer::Impl
   std::uint64_t sequence = 0;
 
   Impl(const std::string & host, std::uint16_t port,
-       const std::vector<FoxgloveServer::Channel> & channels)
+       const std::vector<FoxgloveServer::Channel> & channels, const std::string & server_name)
   : acceptor(context)
   {
     const tcp::endpoint endpoint(asio::ip::make_address(host), port);
@@ -178,6 +179,8 @@ struct FoxgloveServer::Impl
         {"schema", channel.schema}});
     }
     advertisement = Json({{"op", "advertise"}, {"channels", advertised_channels}}).dump();
+    server_info = Json({{"op", "serverInfo"}, {"name", server_name},
+                        {"capabilities", Json::array()}}).dump();
     accept();
     tick();
     thread = std::thread([this] {
@@ -206,7 +209,7 @@ struct FoxgloveServer::Impl
       if (!ec) {
         auto session = std::make_shared<Session>(std::move(socket), channel_ids);
         sessions.emplace_back(session);
-        session->start(advertisement);
+        session->start(server_info, advertisement);
       }
       if (acceptor.is_open()) accept();
     });
@@ -239,8 +242,9 @@ struct FoxgloveServer::Impl
 };
 
 FoxgloveServer::FoxgloveServer(
-  const std::string & host, std::uint16_t port, const std::vector<Channel> & channels)
-: impl_(std::make_unique<Impl>(host, port, channels)) {}
+  const std::string & host, std::uint16_t port, const std::vector<Channel> & channels,
+  const std::string & server_name)
+: impl_(std::make_unique<Impl>(host, port, channels, server_name)) {}
 
 FoxgloveServer::~FoxgloveServer() = default;
 
