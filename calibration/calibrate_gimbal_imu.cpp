@@ -22,7 +22,7 @@ namespace
 using namespace std::chrono_literals;
 
 const std::string keys =
-  "{help h usage ?    |       | 输出命令行参数说明}"
+  "{help h usage ?     |       | 输出命令行参数说明}"
   "{self-test          | false | 运行无硬件算法自检}"
   "{min-angle-degree   | 3.0   | 单个有效相对旋转的最小角度}"
   "{min-total-degree   | 25.0  | 每个机械轴要求的最小运动范围}"
