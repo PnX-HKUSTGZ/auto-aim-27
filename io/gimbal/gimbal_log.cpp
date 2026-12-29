@@ -264,20 +264,21 @@ std::optional<std::string> independent_message(uint8_t module, uint8_t info, boo
     {"BMI270 接收队列发生丢帧", "BMI270 接收队列丢帧计数未再增加"}};
   static constexpr const char * kRoot[][2] = {
     {"运行状态主题初始化失败", "运行状态主题初始化成功"},
-    {"底盘反馈订阅无效或读取返回 invalid_arg", "底盘反馈订阅成功或通道恢复"},
-    {"root 初始化未完成或线程创建失败", "root 线程创建成功"},
-    {"", "遥控保留模式切换到 Relax"},
-    {"", "遥控保留模式切换到 Manual"},
-    {"", "预留给 Automatic 请求"},
-    {"", "遥控保留模式切换到 Patrol"},
-    {"", "成功发布切换到 Relax 的底盘命令"},
-    {"", "成功发布切换到 Manual 的底盘命令"},
-    {"", "预留给 Automatic 命令"},
-    {"", "成功发布切换到 Patrol 的底盘命令"},
-    {"已收到的新鲜底盘反馈变为过期", "首次收到新鲜底盘反馈或时效恢复"},
-    {"新鲜底盘反馈从就绪变为未就绪", "新鲜底盘反馈首次就绪或恢复就绪"},
-    {"底盘命令发布失败", "底盘命令已写入底盘输入主题"},
-    {"root 状态发布失败", "已更新 root 状态主题"}};
+    {"底盘反馈订阅无效", "底盘反馈订阅成功或恢复"},
+    {"root 线程启动失败", "root 线程启动成功"},
+    {"四槽控制事件标记", "遥控请求 Relax"},
+    {"", "遥控请求 Manual"},
+    {"", ""},
+    {"", "遥控请求 Patrol"},
+    {"", "发布 Relax 命令"},
+    {"", "发布 Manual 命令"},
+    {"", ""},
+    {"", "发布 Patrol 命令"},
+    {"底盘反馈已过期", "底盘反馈时效正常"},
+    {"底盘反馈未就绪", "底盘反馈已就绪"},
+    {"底盘命令发布失败", "底盘命令发布成功"},
+    {"root 状态发布失败", "root 状态发布成功"},
+    {"云台命令发布失败", "云台命令发布成功"}};
   const char * const (*table)[2] = nullptr;
   std::size_t size = 0;
   if (module == 3) {
@@ -297,6 +298,95 @@ std::optional<std::string> independent_message(uint8_t module, uint8_t info, boo
   }
   if (info >= size || table[info][result ? 1 : 0][0] == '\0') return std::nullopt;
   return std::string(table[info][result ? 1 : 0]);
+}
+
+bool is_control_marker(uint8_t module, uint8_t code)
+{
+  // root 00110，以及 chassis、gimbal 的 00111 为四槽控制事件标记（log_decode.md 8.10）。
+  return (module == 4 && code == 0b00110) ||
+         ((module == 5 || module == 6) && code == 0b00111);
+}
+
+uint16_t slot_low10(const Record & record)
+{
+  // 恢复槽位的低 10 位（重要程度 2 + 模块 3 + 码 5），用于控制事件明细。
+  return static_cast<uint16_t>((record.severity << 8) | (record.module << 5) | record.code);
+}
+
+const char * control_reason_text(uint8_t reason)
+{
+  static constexpr const char * kReasons[] = {
+    "无附加原因", "发布主题锁忙", "发布主题不可用", "上游命令无效",
+    "命令过期", "当前配置或方式不支持", "Roll 反馈不可用", "大 Yaw 机械反馈不可用",
+    "小 Yaw 机械反馈不可用", "大 Yaw 姿态或稳向不可用", "电机使能提交或更新失败",
+    "其他本地执行条件未满足", "因 Relax 结束", "被新请求替换",
+    "正常等待大 Yaw 到折叠角", "正常等待当前 Roll 请求到位"};
+  return reason < std::size(kReasons) ? kReasons[reason] : nullptr;
+}
+
+std::optional<std::string> control_event_message(
+  uint8_t module, uint8_t information, bool result, uint8_t reason)
+{
+  // 正文 = 事件 + 结果，按 log_dic.md「控制指令、回执与执行」合并显示。
+  static constexpr const char * kEvents[][16][2] = {
+    {  // root（模块 100）
+      {"向底盘发送 Relax：发布失败", "向底盘发送 Relax：发布成功"},
+      {"向底盘发送非 Relax：发布失败", "向底盘发送非 Relax：发布成功"},
+      {"向云台发送 Relax：发布失败", "向云台发送 Relax：发布成功"},
+      {"向云台发送非 Relax：发布失败", "向云台发送非 Relax：发布成功"},
+      {"发送 Roll 立起：发布失败", "发送 Roll 立起：发布成功"},
+      {"发送 Roll 水平：发布失败", "发送 Roll 水平：发布成功"},
+      {"发送机械控制方式：发布失败", "发送机械控制方式：发布成功"},
+      {"发送大 Yaw 姿态控制方式：发布失败", "发送大 Yaw 姿态控制方式：发布成功"},
+      {"发送双 IMU 姿态控制方式：发布失败", "发送双 IMU 姿态控制方式：发布成功"},
+      {"", "倒下前开始底盘对齐：进入底盘对齐阶段"},
+      {"", "确认底盘已处理零转速指令：底盘已对齐，并有新鲜、有效、闭环激活且与零转速指令相符的反馈"},
+      {"倒下行驶：倒下行驶中断", "倒下行驶：确认当前折叠请求就绪，进入或恢复倒下行驶"},
+      {"", "结束倒下流程：选择 Relax 或改为立起，结束该次流程"},
+      {"倒下前对齐条件：等待反馈或稳向", "倒下前对齐条件：条件首次可用或恢复"},
+      {"底盘跟随准入：跟随暂停，原因可区分等待 Roll 和反馈不可用", "底盘跟随准入：首次允许跟随或恢复"},
+      {"", ""},
+    },
+    {  // chassis（模块 101）
+      {"", "收到底盘 Relax：首次读取该请求"},
+      {"", "收到底盘非 Relax：首次读取该请求"},
+      {"底盘 Relax 已应用：本地执行条件未成立", "底盘 Relax 已应用：本地停止主动输出"},
+      {"底盘非 Relax 已应用：本地执行受阻或运行中断", "底盘非 Relax 已应用：本地底盘闭环激活"},
+      {"", ""}, {"", ""}, {"", ""}, {"", ""},
+      {"", ""}, {"", ""}, {"", ""}, {"", ""},
+      {"", ""}, {"", ""}, {"", ""}, {"", ""},
+    },
+    {  // gimbal（模块 110）
+      {"", "收到云台 Relax：首次读取该请求"},
+      {"", "收到云台非 Relax：首次读取该请求"},
+      {"", "收到 Roll 立起：首次读取该请求"},
+      {"", "收到 Roll 水平：首次读取该请求"},
+      {"", "收到机械控制方式：首次读取该请求"},
+      {"", "收到大 Yaw 姿态控制方式：首次读取该请求"},
+      {"", "收到双 IMU 姿态控制方式：首次读取该请求"},
+      {"云台 Relax 已应用：本地执行条件未成立", "云台 Relax 已应用：本地停止主动输出"},
+      {"云台非 Relax 已应用：本地执行受阻或运行中断", "云台非 Relax 已应用：至少一轴形成有效本地控制输出"},
+      {"Roll 立起到位：同一有效立起请求下越过离位阈值", "Roll 立起到位：到达当前立起目标"},
+      {"Roll 水平到位：同一有效水平请求下越过离位阈值", "Roll 水平到位：下翻已放行并达到水平目标"},
+      {"", "放行 Roll 下翻：大 Yaw 到折叠角、Pitch 到下限，允许下个控制周期使用 Roll 水平目标"},
+      {"云台折叠就绪：已就绪后丢失 Roll、大 Yaw 或 Pitch 的折叠条件", "云台折叠就绪：Roll 水平到位，大 Yaw 到折叠角，Pitch 到下限"},
+      {"Roll 执行条件：等待前置条件，或因命令、反馈、稳向或电机控制异常受阻", "Roll 执行条件：同一请求的阻塞解除"},
+      {"云台控制方式支持：配置不支持所请求方式", "云台控制方式支持：有效且未过期的命令通过方式检查"},
+      {"", "结束 Roll 请求：当前 Roll 请求被新请求替换，或因 Relax 结束"},
+    },
+  };
+
+  const int controller = module == 4 ? 0 : module == 5 ? 1 : 2;
+  if (information >= 16) return std::nullopt;
+  const char * text = kEvents[controller][information][result ? 1 : 0];
+  if (text == nullptr || text[0] == '\0') return std::nullopt;
+
+  std::string message = text;
+  if (reason != 0) {
+    const auto reason_text = control_reason_text(reason);
+    if (reason_text) message += fmt::format("，原因：{}", reason_text);
+  }
+  return message;
 }
 
 std::string normal_message(const Record & record)
@@ -361,15 +451,24 @@ std::optional<std::string> extension_message(
     {0b00100, "共享发送锁不可用"}, {0b00110, "CAN 请求提交失败"},
     {0b01000, "发送周期配置失败"}}};
   if (group == 2) {
+    // 扩展发送明细对全部 controller 通用（log_decode.md 9.2），不再按模块裁剪。
     for (const auto & entry : kTx) {
-      if (entry.first != detail) continue;
-      // These two entries have controller-specific applicability in the
-      // ordinary send dictionary as well.
-      if (detail == 0b00100 && owner_module != 6 && owner_module != 7) return std::nullopt;
-      if (detail == 0b00110 && owner_module != 6) return std::nullopt;
-      return std::string(entry.second);
+      if (entry.first == detail) return std::string(entry.second);
     }
   } else if (group == 3) {
+    // chassis 的 1xxxx 明细按 log_decode.md 8.5 专用表解码，其余模块保留。
+    if (owner_module == 5 && (detail & 0x10)) {
+      static constexpr std::array<const char *, 16> kChassisRx = {{
+        "上游命令无效，遥控输入无效", "上游命令无效，云台状态快照过期",
+        "上游命令无效，大 Yaw 轴反馈过期", "上游命令无效，尚未收到云台状态快照",
+        "上游命令无效，大 Yaw 电机反馈状态异常", "上游命令无效，大 Yaw 编码器位置非有限",
+        "上游命令无效，底盘状态快照过期", "上游命令无效，尚未收到底盘状态快照",
+        "上游命令无效，底盘电机反馈状态异常", "上游命令无效，底盘四轮反馈未就绪",
+        "上游命令无效，遥控有效帧过期", "上游命令无效，遥控轮询中断",
+        "上游命令无效，PS2 查询超时", "上游命令无效，遥控接收故障",
+        "上游命令无效，遥控已禁用", "上游命令无效，遥控输入未就绪"}};
+      return std::string(kChassisRx[detail & 0x0F]);
+    }
     for (const auto & entry : kRx) {
       if (entry.first == detail) return std::string(entry.second);
     }
@@ -463,6 +562,52 @@ void GimbalLog::decode_and_output(const Packet & packet)
   for (std::size_t i = 0; i < slots.size(); ++i) {
     if (!slots[i]) continue;
     const auto record = *slots[i];
+
+    if (is_control_marker(record.module, record.code)) {
+      const bool control_allowed =
+        record.severity >= min_severity_ && contains(modules_, record.module);
+      const bool complete =
+        i + 3 < slots.size() && slots[i + 1] && slots[i + 2] && slots[i + 3] &&
+        slots[i + 1]->offset == record.offset &&
+        slots[i + 2]->offset == record.offset &&
+        slots[i + 3]->offset == record.offset;
+
+      if (complete) {
+        const auto lo = slot_low10(*slots[i + 1]);
+        const auto hi = slot_low10(*slots[i + 2]);
+        const auto detail = slot_low10(*slots[i + 3]);
+        if (lo < 0x100 && hi < 0x100 && detail < 0x200) {
+          const auto id = lo | (hi << 8);
+          const auto reason = static_cast<uint8_t>((detail >> 5) & 0x0F);
+          const auto information = static_cast<uint8_t>((detail >> 1) & 0x0F);
+          const auto result = (detail & 1) != 0;
+          auto message = control_event_message(record.module, information, result, reason);
+          if (id == 0 || !message) {
+            message = fmt::format(
+              "控制事件 id=0x{:04X} info=0b{:04b} result={}", id, information, result ? 1 : 0);
+          }
+          if (control_allowed) {
+            append(
+              line(
+                packet_time, record.offset, record.severity, record.module, nullptr,
+                *message),
+              record.severity);
+          }
+          i += 3;
+          continue;
+        }
+      }
+
+      if (control_allowed) {
+        append(
+          line(
+            packet_time, record.offset, record.severity, record.module, nullptr,
+            "控制事件明细缺失"),
+          record.severity);
+      }
+      continue;
+    }
+
     const bool marker = is_controller(record.module) && record.code == 0b00110;
 
     if (marker) {

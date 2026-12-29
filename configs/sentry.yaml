@@ -76,7 +76,7 @@ decision_queue_capacity: 16
 # Preserve the velocity selected by the navigation controller. Reductions for
 # special follow states are applied independently below.
 cmd_vel_linear_scale: 1.0
-follow_mark_default_value: 2
+follow_mark_default_value: 0 #原本是2。
 follow_mark_start_value: 1
 follow_mark_rough_value: 0
 follow_mark_hold_nav_count: 10

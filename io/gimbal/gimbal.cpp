@@ -269,8 +269,8 @@ void Gimbal::send_navigation(
     std::lock_guard<std::mutex> lock(tx_mutex_);
     // /cmd_vel already carries a chassis-frame ROS twist. Axis/sign conversion
     // belongs in the navigation frame transform, not in the serial transport.
-    latest_nav_.linear_x = -linear_x;
-    latest_nav_.linear_y = -linear_y;
+    latest_nav_.linear_x = -2*linear_x;
+    latest_nav_.linear_y = -2*linear_y;
     latest_nav_.linear_z = linear_z;
     latest_nav_.angular_x = angular_x;
     latest_nav_.angular_y = angular_y;

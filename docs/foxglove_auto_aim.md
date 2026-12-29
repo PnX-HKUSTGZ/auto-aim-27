@@ -15,8 +15,10 @@ cmake --build build --target sentry -j2
 客户端填写服务端实际 IP：
 
 ```bash
-./build/sentry configs/sentry.yaml \
-  --foxglove=true --foxglove-host=0.0.0.0 --foxglove-port=8765
+./build/sentry ./configs/sentry.yaml \
+  --foxglove=true \
+  --foxglove-host=0.0.0.0 \
+  --foxglove-port=8765
 ```
 
 服务端会发布 `/auto_aim/targets`、`/auto_aim/transforms` 和
