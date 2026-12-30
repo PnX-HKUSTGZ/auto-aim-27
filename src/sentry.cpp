@@ -105,7 +105,7 @@ int run_sentry(int argc, char * argv[])
   if (exiter.exit()) return 0;
   auto_aim::YOLO yolo(config_path, false);
   auto_aim::Solver solver(config_path);
-  auto tracker = std::make_unique<auto_aim::Tracker>(config_path, solver);
+  auto_aim::Tracker tracker(config_path, solver);
 
   omniperception::Decider decider(config_path);
 
@@ -161,25 +161,21 @@ int run_sentry(int argc, char * argv[])
 
     const auto mode = gimbal.mode();
     if (mode != last_mode) {
+      // Reset command state on mode changes while keeping visual tracking continuous.
       commands.push({}, timestamp, {});
-      tracker = std::make_unique<auto_aim::Tracker>(config_path, solver);
-      last_observation = {};
       last_mode = mode;
       tools::logger()->info("[sentry] Switch to {}", gimbal.str(mode));
     }
-    std::list<auto_aim::Armor> armors;
-    std::list<auto_aim::Target> targets;
-    if (mode == io::GimbalMode::AUTO_AIM) {
-      armors = yolo.detect(img);
-      decider.get_invincible_armor(ros2.subscribe_enemy_status());
-      decider.armor_filter(armors);
-      decider.get_auto_aim_target(armors, ros2.subscribe_autoaim_target());
-      decider.set_priority(armors);
-      targets = tracker->track(armors, timestamp);
-      if (targets.empty()) last_observation = {};
-      else if (tracker->state() == "tracking" || tracker->state() == "detecting")
-        last_observation = timestamp;
-    }
+    // Perception and visualization run in every mode. Only the command loop is mode-gated.
+    auto armors = yolo.detect(img);
+    decider.get_invincible_armor(ros2.subscribe_enemy_status());
+    decider.armor_filter(armors);
+    decider.get_auto_aim_target(armors, ros2.subscribe_autoaim_target());
+    decider.set_priority(armors);
+    auto targets = tracker.track(armors, timestamp);
+    if (targets.empty()) last_observation = {};
+    else if (tracker.state() == "tracking" || tracker.state() == "detecting")
+      last_observation = timestamp;
     commands.push(targets, timestamp, last_observation);
 
     // Read one synchronized output snapshot; do not read Planner members across threads.
