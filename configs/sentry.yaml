@@ -60,7 +60,7 @@ min_confidence: 0.8
 #####-----gimbal参数-----#####
 com_port: "/dev/ttyACM0"
 baud_rate: 115200
-vision_tx_max_hz: 100
+vision_tx_max_hz: 200
 nav_tx_max_hz: 50
 vision_timeout_ms: 100
 nav_timeout_ms: 200
@@ -128,7 +128,16 @@ min_detect_count: 5
 max_temp_lost_count: 25
 outpost_max_temp_lost_count: 75
 
+#####-----sentry独立命令循环-----#####
+sentry_command:
+  backend: planner # planner / aimer；重启生效。aimer用于同一实时输入链路的对比。
+  rate_hz: 200 # 规划周期上限；实际频率取决于求解耗时，串口另受vision_tx_max_hz限制。
+  input_timeout_ms: 100 # 相机帧到命令生成的最大年龄。
+  observation_timeout_ms: 100 # 临时丢失期间不刷新，超过后退出控制。
+
 #####-----planner-----#####
+mpc_rho: 3e-6
+mpc_max_iter: 200
 fire_thresh: 0.003
 switch_dist_diff_thresh: 0.0 # m
 
