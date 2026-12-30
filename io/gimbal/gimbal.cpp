@@ -255,9 +255,9 @@ void Gimbal::send(
   command.yaw = yaw;
   command.yaw_vel = yaw_vel;
   command.yaw_acc = yaw_acc;
-  command.pitch = -pitch;
-  command.pitch_vel = -pitch_vel;
-  command.pitch_acc = -pitch_acc;
+  command.pitch = pitch;
+  command.pitch_vel = pitch_vel;
+  command.pitch_acc = pitch_acc;
   send(command);
 }
 
