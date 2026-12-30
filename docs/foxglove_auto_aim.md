@@ -3,8 +3,8 @@
 ## sentry 主程序
 
 `sentry` 也支持同一套 Foxglove 链路，但默认关闭，避免生产启动时主动监听网络端口。
-命令由独立线程的 Planner（或可选 Aimer）生成，场景读取线程安全的最新命令快照。
-配置、实时诊断开关和无实测位置门控的边界见 [sentry 命令链路](sentry_command_loop.md)。
+命令在图像主循环中由 Planner 生成，再经过原 Shooter 检查；场景使用本帧命令。
+具体接入范围见 [sentry 命令链路](sentry_command_loop.md)。
 构建后从项目根目录启动：
 
 ```bash

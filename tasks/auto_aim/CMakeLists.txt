@@ -22,7 +22,6 @@ add_library(auto_aim OBJECT
     yolos/yolov8.cpp
     yolos/yolo11.cpp
     multithread/commandgener.cpp
-    multithread/sentry_command_loop.cpp
     multithread/mt_detector.cpp
     planner/planner.cpp
 )

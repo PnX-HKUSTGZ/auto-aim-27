@@ -211,9 +211,6 @@ target_link_libraries(gimbal_test ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim tool
 add_executable(planner_test tests/planner_test.cpp)
 target_link_libraries(planner_test ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim tools io)
 
-add_executable(sentry_command_loop_test tests/sentry_command_loop_test.cpp)
-target_link_libraries(sentry_command_loop_test ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim tools io)
-
 add_executable(planner_test_offline tests/planner_test_offline.cpp)
 target_link_libraries(planner_test_offline ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim tools io)
 

@@ -21,6 +21,14 @@ bool Shooter::shoot(
   const std::list<auto_aim::Target> & targets, const Eigen::Vector3d & gimbal_pos)
 {
   if (!command.control || targets.empty() || !auto_fire_) return false;
+  return shoot(command, aimer.debug_aim_point.valid, targets, gimbal_pos);
+}
+
+bool Shooter::shoot(
+  const io::Command & command, bool aim_allowed,
+  const std::list<auto_aim::Target> & targets, const Eigen::Vector3d & gimbal_pos)
+{
+  if (!command.control || targets.empty() || !auto_fire_) return false;
 
   auto target_x = targets.front().ekf_x()[0];
   auto target_y = targets.front().ekf_x()[2];
@@ -31,7 +39,7 @@ bool Shooter::shoot(
   if (
     std::abs(last_command_.yaw - command.yaw) < tolerance * 2 &&  //此时认为command突变不应该射击
     std::abs(gimbal_pos[0] - last_command_.yaw) < tolerance &&    //应该减去上一次command的yaw值
-    aimer.debug_aim_point.valid) {
+    aim_allowed) {
     last_command_ = command;
     return true;
   }

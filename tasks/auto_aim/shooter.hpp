@@ -17,6 +17,11 @@ public:
     const io::Command & command, const auto_aim::Aimer & aimer,
     const std::list<auto_aim::Target> & targets, const Eigen::Vector3d & gimbal_pos);
 
+  // Accept the aiming backend's firing decision while preserving Shooter's checks.
+  bool shoot(
+    const io::Command & command, bool aim_allowed,
+    const std::list<auto_aim::Target> & targets, const Eigen::Vector3d & gimbal_pos);
+
 private:
   io::Command last_command_;
   double judge_distance_;

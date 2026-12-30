@@ -23,11 +23,6 @@ class Aimer
 public:
   AimPoint debug_aim_point;
   explicit Aimer(const std::string & config_path);
-  void reset()
-  {
-    lock_id_ = -1;
-    debug_aim_point.valid = false;
-  }
   io::Command aim(
     std::list<Target> targets, std::chrono::steady_clock::time_point timestamp, double bullet_speed,
     bool to_now = true);
