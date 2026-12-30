@@ -17,6 +17,7 @@
 #include <type_traits>
 
 #include "gimbal_log.hpp"
+#include "quaternion_interpolator.hpp"
 #include "serial/serial.h"
 #include "tools/thread_safe_queue.hpp"
 
@@ -189,7 +190,9 @@ public:
   GimbalState state() const;
   RefereeState referee_state() const;
   std::string str(GimbalMode mode) const;
-  Eigen::Quaterniond q(std::chrono::steady_clock::time_point t);
+  Eigen::Quaterniond q(
+    std::chrono::steady_clock::time_point t,
+    QuaternionInterpolationDiagnostics * diagnostics = nullptr);
   bool latest_orientation(GimbalOrientationSample & sample) const;
 
   void send(
@@ -227,6 +230,9 @@ private:
   std::atomic<bool> reconnect_requested_ = false;
   mutable std::mutex state_mutex_;
   std::mutex serial_mutex_;
+  std::mutex attitude_mutex_;
+  std::atomic<bool> attitude_reset_requested_ = false;
+  QuaternionInterpolator quaternion_interpolator_;
 
   GimbalToVision rx_data_{};
 

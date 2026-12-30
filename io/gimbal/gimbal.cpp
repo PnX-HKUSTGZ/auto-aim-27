@@ -120,6 +120,7 @@ Gimbal::Gimbal(const std::string & config_path)
   std::tuple<Eigen::Quaterniond, Clock::time_point> first;
   while (!tools::exit_requested()) {
     if (queue_.pop_for(first, std::chrono::milliseconds(100))) {
+      quaternion_interpolator_.reset(first);
       tools::logger()->info("[Gimbal] First q received.");
       return;
     }
@@ -189,38 +190,35 @@ std::string Gimbal::str(GimbalMode mode) const
   }
 }
 
-Eigen::Quaterniond Gimbal::q(std::chrono::steady_clock::time_point t)
+Eigen::Quaterniond Gimbal::q(
+  std::chrono::steady_clock::time_point t, QuaternionInterpolationDiagnostics * diagnostics)
 {
-  while (!tools::exit_requested()) {
-    std::tuple<Eigen::Quaterniond, Clock::time_point> a, b;
-    if (!queue_.pop_for(a, std::chrono::milliseconds(100))) continue;
-    if (!queue_.front_for(b, std::chrono::milliseconds(100))) continue;
+  std::lock_guard<std::mutex> lock(attitude_mutex_);
+  if (diagnostics) *diagnostics = {};
+  while (!tools::exit_requested() && !quit_) {
+    if (attitude_reset_requested_.exchange(false)) quaternion_interpolator_.reset();
 
-    auto [q_a, t_a] = a;
-    auto [q_b, t_b] = b;
-    // delta_time(a, b) returns a - b. Keep both intervals positive for
-    // t_a < t <= t_b so q(t) searches the queue and interpolates at the image
-    // timestamp instead of returning the oldest buffered quaternion.
-    auto t_ab = tools::delta_time(t_b, t_a);
-    if (t_ab <= 0.0) {
-      last_q_ = q_a;
-      return q_a;
+    const auto next = [this]() -> std::optional<QuaternionInterpolator::Sample> {
+      while (!tools::exit_requested() && !quit_ && !attitude_reset_requested_) {
+        QuaternionInterpolator::Sample sample;
+        if (!queue_.pop_for(sample, std::chrono::milliseconds(100))) continue;
+        if (attitude_reset_requested_ || tools::exit_requested() || quit_) return std::nullopt;
+        return sample;
+      }
+      return std::nullopt;
+    };
+    const auto result = quaternion_interpolator_.at(t, next, diagnostics);
+    // Reconnect may invalidate endpoints while at() waits for the next sample.
+    if (attitude_reset_requested_) continue;
+    if (tools::exit_requested() || quit_) break;
+    if (result) {
+      last_q_ = *result;
+      return last_q_;
     }
-
-    auto t_ac = tools::delta_time(t, t_a);
-    auto k = t_ac / t_ab;
-    Eigen::Quaterniond q_c = q_a.slerp(k, q_b).normalized();
-    if (t < t_a) {
-      last_q_ = q_c;
-      return q_c;
-    }
-    if (!(t_a < t && t <= t_b)) continue;
-
-    last_q_ = q_c;
-    return q_c;
   }
 
   // 仅退出路径返回最后一帧姿态；调用方应立即检查 exiter.exit() 并跳出循环。
+  if (diagnostics) *diagnostics = {};
   return last_q_;
 }
 
@@ -765,6 +763,10 @@ bool Gimbal::write_unified_frame(uint8_t type, const uint8_t * payload, uint16_t
 void Gimbal::reconnect()
 {
   std::lock_guard<std::mutex> serial_lock(serial_mutex_);
+  queue_.clear();
+  // Never acquire attitude_mutex_ here: q() can hold it while waiting for us.
+  // The consumer clears its own cached endpoints before reading the new stream.
+  attitude_reset_requested_ = true;
   int max_retry_count = 10;
   for (int i = 0; i < max_retry_count && !quit_; ++i) {
     tools::logger()->warn("[Gimbal] Reconnecting serial, attempt {}/{}...", i + 1, max_retry_count);
@@ -778,7 +780,6 @@ void Gimbal::reconnect()
       serial_.open();  // 尝试重新打开
       serial::Timeout timeout(10, 50, 0, 50, 0);
       serial_.setTimeout(timeout);
-      queue_.clear();
       tools::logger()->info("[Gimbal] Reconnected serial successfully.");
       break;
     } catch (const std::exception & e) {

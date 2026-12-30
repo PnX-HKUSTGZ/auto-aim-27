@@ -3,6 +3,7 @@
 
 #include <filesystem>
 #include <fstream>
+#include <nlohmann/json.hpp>
 #include <opencv2/opencv.hpp>
 
 #include "io/camera.hpp"
@@ -44,7 +45,11 @@ void capture_loop(
   int count = 0;
   while (true) {
     camera.read(img, timestamp);
-    Eigen::Quaterniond q = gimbal.q(timestamp);
+    io::QuaternionInterpolationDiagnostics interpolation;
+    const auto query_started = std::chrono::steady_clock::now();
+    Eigen::Quaterniond q = gimbal.q(timestamp, &interpolation);
+    const auto feedback_time = std::chrono::steady_clock::now();
+    const auto feedback = gimbal.state();
 
     // 在图像上显示欧拉角，用来判断imuabs系的xyz正方向，同时判断imu是否存在零漂
     auto img_with_ypr = img.clone();
@@ -72,6 +77,54 @@ void capture_loop(
     auto q_path = fmt::format("{}/{}.txt", output_folder, count);
     cv::imwrite(img_path, img);
     write_q(q_path, q);
+    const auto saved_at = std::chrono::steady_clock::now();
+    const auto ns = [](const auto & time) {
+      return std::chrono::duration_cast<std::chrono::nanoseconds>(time.time_since_epoch()).count();
+    };
+    const auto ms = [](const auto & delta) {
+      return std::chrono::duration<double, std::milli>(delta).count();
+    };
+    // Keep the legacy JPG/TXT pair unchanged; the sidecar exposes host-time
+    // pairing and feedback freshness without claiming hardware exposure sync.
+    nlohmann::json metadata = {
+      {"sample_id", count},
+      {"config_path", config_path},
+      {"image_timestamp_source", "camera_host_receive_time"},
+      {"imu_timestamp_source", "serial_host_header_receive_time"},
+      {"image_time_steady_ns", ns(timestamp)},
+      {"query_started_steady_ns", ns(query_started)},
+      {"imu_lower_time_steady_ns", ns(interpolation.lower_time)},
+      {"imu_upper_time_steady_ns", ns(interpolation.upper_time)},
+      {"imu_interval_ms", ms(interpolation.upper_time - interpolation.lower_time)},
+      {"interpolation_factor", interpolation.factor},
+      {"extrapolated", interpolation.extrapolated},
+      {"image_age_at_query_ms", ms(query_started - timestamp)},
+      {"query_wait_ms", ms(feedback_time - query_started)},
+      {"image_age_at_save_ms", ms(saved_at - timestamp)},
+      {"quaternion_wxyz", {q.w(), q.x(), q.y(), q.z()}},
+      {"imu_ypr_zyx_deg", {zyx[0], zyx[1], zyx[2]}},
+      {"feedback_sample_time_steady_ns", ns(feedback_time)},
+      {"feedback_timestamp_source", "host_state_snapshot_not_image_synchronized"},
+      {"feedback_yaw_deg", feedback.yaw},
+      {"feedback_pitch_deg", feedback.pitch},
+      {"feedback_yaw_vel_raw", feedback.yaw_vel},
+      {"feedback_pitch_vel_raw", feedback.pitch_vel},
+      {"board_detected", success},
+      {"image_width", img.cols}, {"image_height", img.rows},
+      {"exposure_ms", yaml["exposure_ms"].as<double>()},
+      {"pattern_cols", pattern_cols}, {"pattern_rows", pattern_rows},
+      {"center_distance_mm", center_distance_mm},
+      {"camera_matrix", yaml["camera_matrix"].as<std::vector<double>>()},
+      {"distort_coeffs", yaml["distort_coeffs"].as<std::vector<double>>()},
+      {"R_gimbal2imubody", yaml["R_gimbal2imubody"].as<std::vector<double>>()},
+      {"rotate_180", yaml["rotate_180"].as<bool>(false)},
+      {"flip_vertical", yaml["flip_vertical"].as<bool>(false)}};
+    const auto metadata_path = fmt::format("{}/{}.json", output_folder, count);
+    std::ofstream metadata_file(metadata_path);
+    if (!(metadata_file << metadata.dump(2) << '\n'))
+      tools::logger()->error("Cannot save capture diagnostics: {}", metadata_path);
+    if (interpolation.extrapolated)
+      tools::logger()->warn("Saved sample {} used IMU extrapolation (factor={:.3f})", count, interpolation.factor);
     tools::logger()->info("[{}] Saved in {}", count, output_folder);
   }
 
