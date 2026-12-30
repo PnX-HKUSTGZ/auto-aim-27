@@ -12,8 +12,7 @@
 namespace auto_aim
 {
 constexpr double DT = 0.01;
-constexpr int HALF_HORIZON = 50;
-constexpr int HORIZON = HALF_HORIZON * 2;
+constexpr int HORIZON = 100;
 
 using Trajectory = Eigen::Matrix<double, 4, HORIZON>;  // yaw, yaw_vel, pitch, pitch_vel
 
@@ -56,11 +55,16 @@ public:
   int lock_id() const { return lock_id_; }
   int aim_point_id() const { return debug_aim_point_id_; }
 
-  Plan plan(Target target, double bullet_speed);
+  Plan plan(
+    Target target, double bullet_speed,
+    std::chrono::steady_clock::time_point time = std::chrono::steady_clock::now());
   Plan plan(std::optional<Target> target, double bullet_speed);
+  void reset();
 
 private:
   friend struct PlannerSelectionTest;
+  std::optional<Plan> previous_plan_;
+  std::chrono::steady_clock::time_point previous_command_time_{};
   double yaw_offset_;
   double pitch_offset_;
   double comming_angle_;
@@ -96,7 +100,8 @@ private:
     std::chrono::steady_clock::time_point time);
   Trajectory get_trajectory(
     Target target, double yaw0, double bullet_speed, const BoardSelectState & command_state,
-    const AimResult & command, std::chrono::steady_clock::time_point time);
+    const AimResult & command, std::chrono::steady_clock::time_point time,
+    PlannerAimPoint & shoot_point);
 };
 
 }  // namespace auto_aim

@@ -93,6 +93,7 @@ int main(int argc, char * argv[])
       {
         std::lock_guard<std::mutex> lock(command_mutex);
         target_queue.push(std::nullopt);
+        planner.reset();
         mode = current_mode;
       }
       if (current_mode == io::GimbalMode::SMALL_BUFF || current_mode == io::GimbalMode::BIG_BUFF) {

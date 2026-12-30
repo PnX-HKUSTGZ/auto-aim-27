@@ -34,7 +34,7 @@ private:
 
   tools::ThreadSafeQueue<
     std::tuple<cv::Mat, std::chrono::steady_clock::time_point, ov::InferRequest>, true>
-    queue_{16, [] { tools::logger()->debug("[MultiThreadDetector] queue is full!"); }};
+    queue_{8, [] { tools::logger()->debug("[MultiThreadDetector] queue is full!"); }}; // 从16改成了8就不会出现神秘抖动，改法待斟酌
 };
 
 }  // namespace multithread

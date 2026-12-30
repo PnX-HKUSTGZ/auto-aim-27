@@ -25,6 +25,7 @@ CommandGener::~CommandGener()
   }
   cv_.notify_all();
   if (thread_.joinable()) thread_.join();
+  planner_.reset();
   if (gimbal_) gimbal_->send(false, false, 0, 0, 0, 0, 0, 0);
 }
 
@@ -75,6 +76,10 @@ void CommandGener::generate_command()
         data["horizon_distance"] = horizon_distance;
         plotter_.plot(data);
       }
+    } else {
+      // Expired input must disable control without interrupting the packet stream.
+      planner_.reset();
+      gimbal_->send(false, false, 0, 0, 0, 0, 0, 0);
     }
     std::this_thread::sleep_for(std::chrono::milliseconds(2));  //approximately 500Hz
   }
