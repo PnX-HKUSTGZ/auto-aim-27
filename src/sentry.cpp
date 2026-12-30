@@ -1,6 +1,7 @@
 #include <fmt/core.h>
 
 #include <chrono>
+#include <cmath>
 #include <cstdio>
 #include <cstdint>
 #include <exception>
@@ -8,6 +9,7 @@
 #include <memory>
 #include <opencv2/opencv.hpp>
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <unistd.h>
 #include <vector>
@@ -29,6 +31,8 @@
 #include "tools/instance_lock.hpp"
 #include "tools/logger.hpp"
 #include "tools/math_tools.hpp"
+#include "tools/plotter.hpp"
+#include "tools/yaml.hpp"
 
 using namespace std::chrono;
 
@@ -91,6 +95,25 @@ int main(int argc, char * argv[])
     }
   }
 
+  std::unique_ptr<tools::Plotter> plotter;
+  steady_clock::duration plot_period{};
+  try {
+    const auto config = tools::load(config_path)["plotjuggler"];
+    if (config && config["enabled"] && config["enabled"].as<bool>()) {
+      const auto host = config["host"] ? config["host"].as<std::string>() : "127.0.0.1";
+      const auto port = config["port"] ? config["port"].as<int>() : 9870;
+      const auto hz = config["max_hz"] ? config["max_hz"].as<double>() : 50.0;
+      if (port < 1 || port > 65535 || !std::isfinite(hz) || hz < 1.0 || hz > 1000.0)
+        throw std::invalid_argument("plotjuggler: port must be 1..65535, max_hz must be 1..1000");
+      plot_period = duration_cast<steady_clock::duration>(duration<double>(1.0 / hz));
+      plotter = std::make_unique<tools::Plotter>(host, static_cast<std::uint16_t>(port));
+      tools::logger()->info("[PlotJuggler] UDP {}:{}, max {} Hz", host, port, hz);
+    }
+  } catch (const std::exception & error) {
+    tools::logger()->error("Cannot configure PlotJuggler: {}", error.what());
+    return 1;
+  }
+
   io::Gimbal gimbal(config_path);
   if (exiter.exit()) return 0;
 
@@ -112,6 +135,8 @@ int main(int argc, char * argv[])
   std::chrono::steady_clock::time_point timestamp;
   int frame_count = 0;
   auto last_fps_time = steady_clock::now();
+  const auto plot_start = steady_clock::now();
+  auto next_plot = plot_start;
 
   while (!exiter.exit()) {
     camera.read(img, timestamp);
@@ -151,6 +176,40 @@ int main(int argc, char * argv[])
     gimbal.send(
       command.control, command.fire, command.yaw, command.yaw_vel, command.yaw_acc,
       command.pitch, command.pitch_vel, command.pitch_acc);
+
+    if (plotter) {
+      const auto plot_now = steady_clock::now();
+      if (plot_now >= next_plot) {
+        next_plot = plot_now + plot_period;
+        // 主循环命令与最新反馈的快照，不代表同一采样时刻或串口发送确认。
+        const auto feedback = gimbal.state();
+        const auto to_rad = M_PI / 180.0;
+        // 无有效规划时参考输出 null（JSON 对 NaN 的编码），避免误认为目标角跳到 0。
+        const auto invalid = std::numeric_limits<double>::quiet_NaN();
+        plotter->plot({
+          {"t", tools::delta_time(plot_now, plot_start)},
+          {"target_present", targets.empty() ? 0 : 1},
+          // 与本帧命令对应的 MPC 前参考：已选板、预测和补偿，并非相机原始测量。
+          {"target_yaw", command.control ? command.target_yaw : invalid},
+          {"target_pitch", command.control ? command.target_pitch : invalid},
+          {"target_yaw_vel", command.control ? command.target_yaw_vel : invalid},
+          {"target_w", targets.empty() ? invalid : targets.front().ekf_x()[7]},
+          {"lock_id", planner.lock_id()},
+          {"aim_point_id", planner.aim_point_id()},
+          {"cmd_mode", command.control ? (command.fire ? 2 : 1) : 0},
+          {"cmd_yaw", command.yaw},
+          {"cmd_pitch", command.pitch},
+          {"cmd_yaw_vel", command.yaw_vel},
+          {"cmd_pitch_vel", command.pitch_vel},
+          {"cmd_yaw_acc", command.yaw_acc},
+          {"cmd_pitch_acc", command.pitch_acc},
+          // 沿用电控反馈的度制、pitch 反向约定，角速度使用相同换算。
+          {"feedback_yaw", feedback.yaw * to_rad},
+          {"feedback_pitch", -feedback.pitch * to_rad},
+          {"feedback_yaw_vel", feedback.yaw_vel * to_rad},
+          {"feedback_pitch_vel", -feedback.pitch_vel * to_rad}});
+      }
+    }
 
     /// ROS2通信
     Eigen::Vector4d target_info = decider.get_target_info(armors, targets);
