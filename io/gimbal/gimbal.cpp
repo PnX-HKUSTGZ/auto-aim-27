@@ -24,7 +24,7 @@ Gimbal::Gimbal(const std::string & config_path)
 
   thread_ = std::thread(&Gimbal::read_thread, this);
 
-  queue_.pop();
+  quaternion_interpolator_.reset(queue_.pop());
   tools::logger()->info("[Gimbal] First q received.");
 }
 
@@ -63,20 +63,11 @@ std::string Gimbal::str(GimbalMode mode) const
   }
 }
 
-Eigen::Quaterniond Gimbal::q(std::chrono::steady_clock::time_point t)
+Eigen::Quaterniond Gimbal::q(
+  std::chrono::steady_clock::time_point t, QuaternionInterpolationDiagnostics * diagnostics)
 {
-  while (true) {
-    auto [q_a, t_a] = queue_.pop();
-    auto [q_b, t_b] = queue_.front();
-    auto t_ab = tools::delta_time(t_a, t_b);
-    auto t_ac = tools::delta_time(t_a, t);
-    auto k = t_ac / t_ab;
-    Eigen::Quaterniond q_c = q_a.slerp(k, q_b).normalized();
-    if (t < t_a) return q_c;
-    if (!(t_a < t && t <= t_b)) continue;
-
-    return q_c;
-  }
+  std::lock_guard<std::mutex> lock(attitude_mutex_);
+  return quaternion_interpolator_.at(t, [this] { return queue_.pop(); }, diagnostics);
 }
 
 void Gimbal::send(io::VisionToGimbal VisionToGimbal) //只是在fire_test中用到，其余都是用下面那一个

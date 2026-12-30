@@ -10,6 +10,7 @@
 #include <tuple>
 
 #include "serial/serial.h"
+#include "quaternion_interpolator.hpp"
 #include "tools/thread_safe_queue.hpp"
 
 namespace io
@@ -76,7 +77,9 @@ public:
   GimbalMode mode() const;
   GimbalState state() const;
   std::string str(GimbalMode mode) const;
-  Eigen::Quaterniond q(std::chrono::steady_clock::time_point t);
+  Eigen::Quaterniond q(
+    std::chrono::steady_clock::time_point t,
+    QuaternionInterpolationDiagnostics * diagnostics = nullptr);
 
   void send(
     bool control, bool fire, float yaw, float yaw_vel, float yaw_acc, float pitch, float pitch_vel,
@@ -90,6 +93,8 @@ private:
   std::thread thread_;
   std::atomic<bool> quit_ = false;
   mutable std::mutex mutex_;
+  std::mutex attitude_mutex_;
+  QuaternionInterpolator quaternion_interpolator_;
 
   GimbalToVision rx_data_;
   VisionToGimbal tx_data_;
