@@ -1,5 +1,33 @@
 cmake_minimum_required(VERSION 3.16.3)
 
+set(_sentry_unavailable_targets
+    sentry sentry_bp sentry_debug sentry_multithread publish_test subscribe_test)
+
+# Reuse this file in script mode for build-time diagnostics, without a separate script.
+if(CMAKE_SCRIPT_MODE_FILE)
+  if(DEFINED SENTRY_REPORT_TARGET)
+    set(_sentry_unavailable_targets "${SENTRY_REPORT_TARGET}")
+  endif()
+  set(_report "[构建警告] 缺少依赖: ${SENTRY_MISSING_DEPENDENCIES_TEXT}\n")
+  foreach(_target IN LISTS _sentry_unavailable_targets)
+    set(_program "${SENTRY_PROGRAM_DIRECTORY}/${_target}${SENTRY_EXECUTABLE_SUFFIX}")
+    if(EXISTS "${_program}")
+      string(APPEND _report
+          "  [未被更新] ${_target}: ${_program}（现有文件被保留，不能视为本次构建产物）\n")
+    else()
+      string(APPEND _report
+          "  [未被成功创建] ${_target}: ${_program}（缺少依赖，本次构建跳过）\n")
+    endif()
+  endforeach()
+  string(APPEND _report
+      "请 source ROS 2 和决策工作区的 install/setup.bash，再重新运行 cmake -S . -B build。\n"
+      "若只需自瞄，可显式配置 -DSENTRY_AIM_ONLY=ON（禁用决策和导航通信）。\n"
+      "其他目标不受影响。")
+  execute_process(COMMAND ${CMAKE_COMMAND} -E env CLICOLOR_FORCE=1
+      ${CMAKE_COMMAND} -E cmake_echo_color --red "${_report}")
+  return()
+endif()
+
 project(sp_vision)
 
 set(CMAKE_CXX_STANDARD 17)
@@ -34,14 +62,15 @@ else()
 
   if(_sentry_missing_dependencies)
     string(JOIN ", " SENTRY_MISSING_DEPENDENCIES_TEXT ${_sentry_missing_dependencies})
-    message(WARNING
-      "Full sentry targets are unavailable.\n"
-      "Missing dependencies: ${SENTRY_MISSING_DEPENDENCIES_TEXT}\n"
-      "Affected targets: sentry, sentry_bp, sentry_debug, sentry_multithread, "
-      "publish_test, subscribe_test\n"
-      "Other robot targets remain available. Source the ROS 2 environment and "
-      "../sentry_decision_RM27/install/setup.bash, or configure with "
-      "-DSENTRY_AIM_ONLY=ON.")
+    set(_sentry_report_command ${CMAKE_COMMAND}
+        "-DSENTRY_MISSING_DEPENDENCIES_TEXT=${SENTRY_MISSING_DEPENDENCIES_TEXT}"
+        "-DSENTRY_PROGRAM_DIRECTORY=${CMAKE_CURRENT_BINARY_DIR}"
+        "-DSENTRY_EXECUTABLE_SUFFIX=${CMAKE_EXECUTABLE_SUFFIX}")
+    execute_process(COMMAND ${_sentry_report_command} -P "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt")
+    # Repeat the warning on incremental builds, even when CMake does not reconfigure.
+    add_custom_target(sentry_dependency_warning ALL
+        COMMAND ${_sentry_report_command} -P "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt"
+        VERBATIM)
   else()
     set(SENTRY_ROS2_AVAILABLE ON)
     message(STATUS "Sentry mode: FULL (ROS 2 decision/navigation integration enabled)")
@@ -228,10 +257,8 @@ endfunction()
 
 function(add_unavailable_sentry_target target)
     add_custom_target(${target}
-        COMMAND ${CMAKE_COMMAND} -E cmake_echo_color --red
-            "Target '${target}' is unavailable; missing: ${SENTRY_MISSING_DEPENDENCIES_TEXT}"
-        COMMAND ${CMAKE_COMMAND} -E echo
-            "Source ROS 2 and ../sentry_decision_RM27/install/setup.bash, or configure with -DSENTRY_AIM_ONLY=ON."
+        COMMAND ${_sentry_report_command} "-DSENTRY_REPORT_TARGET=${target}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/CMakeLists.txt"
         COMMAND ${CMAKE_COMMAND} -E false
         VERBATIM)
 endfunction()

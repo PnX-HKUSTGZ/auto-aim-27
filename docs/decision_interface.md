@@ -48,9 +48,17 @@ MCU  <--串口-->  auto-aim (io::Gimbal)
 `sentry_interfaces` 位于决策仓库 `sentry_decision_RM27/src/sentry_interfaces`；完整模式需要
 source 对应 ROS 2 环境及决策工作区的 `install/setup.bash`。
 
-缺少依赖不会阻断整个仓库：CMake 警告会列出缺失包以及受影响的 `sentry*`、
-`publish_test`、`subscribe_test`，其余兵种、标定程序和普通测试仍然可用。缺依赖时显式构建
-这些受影响目标会失败并再次显示修复方式，也不会静默生成一个缺少决策、导航能力的实车程序。
+缺少这些 ROS 依赖时，CMake 配置及每次默认构建（包括不触发重新配置的增量构建）都会
+用红色列出缺失包，以及受影响的 `sentry`、`sentry_bp`、`sentry_debug`、
+`sentry_multithread`、`publish_test`、`subscribe_test` 的名称和路径。每次提示会检查
+对应程序文件是否存在：
+
+- **未被成功创建**：程序文件不存在，本次构建因缺少依赖跳过该程序。
+- **未被更新**：程序文件已存在，但本次构建不会更新它
+
+默认构建会跳过这些不可用目标，其他兵种、标定程序和普通测试在各自依赖齐全时仍可构建。
+**整体 build 成功不代表上述程序已创建或更新。** 显式构建某个不可用目标（例如
+`cmake --build build --target sentry`）会打印该程序的状态及修复方式，并返回失败。
 
 只调试相机、识别、跟踪、规划和云台控制，不需要决策及导航通信时，可在同一个 `build`
 目录中显式启用仅自瞄模式：
@@ -65,11 +73,14 @@ ROS 2 通信接口为空实现，不发布裁判信息、不接收决策命令�
 
 `SENTRY_AIM_ONLY` 会保存在 `build/CMakeCache.txt`。由于通常不会频繁切换模式，本项目统一
 使用 `build` 目录；需要恢复默认依赖检查时，删除 `build` 后重新配置，或在 source 完整环境后
-显式执行：
+显式执行以下命令重新检查依赖，并构建需要的目标（以 `sentry` 为例）：
 
 ```bash
 cmake -S . -B build -DSENTRY_AIM_ONLY=OFF
+cmake --build build --target sentry -j4
 ```
+
+仅 source 环境不会更新已有构建规则；缺依赖后应先重新配置，再执行构建。
 
 ## 当前进度
 
