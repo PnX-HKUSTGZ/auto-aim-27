@@ -13,7 +13,7 @@ if(CMAKE_SCRIPT_MODE_FILE)
     set(_program "${SENTRY_PROGRAM_DIRECTORY}/${_target}${SENTRY_EXECUTABLE_SUFFIX}")
     if(EXISTS "${_program}")
       string(APPEND _report
-          "  [未被更新] ${_target}: ${_program}（现有文件被保留，不能视为本次构建产物）\n")
+          "  [未被更新] ${_target}: ${_program}（保留原有文件，本次构建未更新）\n")
     else()
       string(APPEND _report
           "  [未被成功创建] ${_target}: ${_program}（缺少依赖，本次构建跳过）\n")

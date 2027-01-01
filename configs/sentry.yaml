@@ -69,10 +69,10 @@ decision_queue_capacity: 16
 # can be: gimbal (legacy 0x5A), log (0x5D), referee (0xAA type=0x01), unified (all 0xAA), or all.
 # The frequency is printed once per interval_ms;
 # 0x5A/0xAA require valid CRC, while 0x5D counts complete 59-byte frames.
-# gimbal_rx_frequency:
-#   enabled: true
-#   packet: gimbal       # gimbal / log / referee / unified / all
-#   interval_ms: 1000
+gimbal_rx_frequency:
+  enabled: true
+  packet: gimbal       # gimbal / log / referee / unified / all
+  interval_ms: 1000
 # Preserve the velocity selected by the navigation controller. Reductions for
 # special follow states are applied independently below.
 cmd_vel_linear_scale: 1.0
@@ -86,6 +86,12 @@ yaw_kd: 0
 pitch_kp: 0
 pitch_kd: 0
 
+#####-----PlotJuggler UDP 发布-----#####
+plotjuggler:
+  enabled: false       # true 开启，false 关闭
+  host: "127.0.0.1"   # PlotJuggler 所在电脑的 IP，本机使用 127.0.0.1
+  port: 9870          # 与 PlotJuggler 的 UDP Server 监听端口一致
+  max_hz: 50.0        # 最大发布频率（Hz），实际频率不超过主循环频率
 
 #####-----gimbal日志参数-----#####
 # 下位机日志帧固定为 0x5D + 58 字节，共 59 字节，无 CRC。
@@ -171,17 +177,17 @@ mode: 1
 #####-----工业相机标定参数-----#####
 R_gimbal2imubody: [0, -1, 0, 1, 0, 0, 0, 0, 1]
 
-# 重投影误差: 0.0375px
-camera_matrix: [2389.0286401256776, 0, 692.88309128399294, 0, 2389.2459852489274, 586.80171017709529, 0, 0, 1]
-distort_coeffs: [-0.062556131550285915, 0.30007295650444932, -7.0023248485601551e-05, -0.00041294627324193079, 0]
+# 重投影误差: 0.0321px
+camera_matrix: [2389.913393008294, 0, 690.65639253560676, 0, 2390.0083630922777, 586.85513299180559, 0, 0, 1]
+distort_coeffs: [-0.066114921264236598, 0.32879949089429178, 2.3703026804524231e-05, -0.00049882834195687546, 0]
 
-# 相机同理想情况的偏角: yaw2.57 pitch-1.14 roll-0.30 degree
-# 标定板姿态约束: yaw-72.48 (已优化) pitch0.00 roll0.00 degree；X法线/Z向上
-# 标定板到世界坐标系原点的水平距离: 1.036 m
-# 约束模型重投影RMS: 初值 6.3869 px -> 优化后 5.6771 px
-# 已联合优化2次航向零漂；留出RMS 6.8527/6.4134 px；末帧修正 1.1528 degree
+# 相机同理想情况的偏角: yaw1.41 pitch-0.95 roll-0.94 degree
+# 标定板姿态约束: yaw-43.04 (已优化) pitch0.00 roll0.00 degree；X法线/Z向上
+# 标定板到世界坐标系原点的水平距离: 0.920 m
+# 约束模型重投影RMS: 初值 3.4981 px -> 优化后 2.8496 px
+# 已联合优化3次航向零漂；留出RMS 4.0394/3.3320 px；末帧修正 0.6651 degree
 # 零漂曲线仅用于本批录制；此相机外参不包含运行时IMU漂移补偿，需实机验证
-# 子集外参最大差异: 0.6564 degree / 0.0267 m
-# angle(u)=c1*u+...+cd*u^d; u=(t-t_first)/32.828915547s; coefficients(rad)=[-0.00337036191032, 0.0234899377463]
-R_camera2gimbal: [0.99898507678238835, 0.0043055140256645953, 0.044836134033396119, -0.044741293279579902, -0.020050676257711262, 0.99879737036962568, 0.0051993308950743118, -0.9997896943510588, -0.019837692095106892]
-t_camera2gimbal: [0.011510411666869017, 0.067334409434287382, 0.035466522670533698]
+# 子集外参最大差异: 1.1539 degree / 0.0098 m
+# angle(u)=c1*u+...+cd*u^d; u=(t-t_first)/84.677888533s; coefficients(rad)=[0.025882315985, -0.0768846214248, 0.0626096459869]
+R_camera2gimbal: [0.99957141369138625, 0.015992970115857586, 0.024519662270851242, -0.024248498295529417, -0.016934302276209432, 0.99956252417586644, 0.016401196950680971, -0.99972869035218304, -0.016539238957513101]
+t_camera2gimbal: [-0.0050856987535128776, 0.088490422435831273, 0.012785533700627877]

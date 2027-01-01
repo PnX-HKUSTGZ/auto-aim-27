@@ -168,10 +168,10 @@ int main(int argc, char * argv[])
 
     auto command = planner.plan(
       targets.empty() ? std::nullopt : std::make_optional(targets.front()), gs.bullet_speed);
-    const io::Command shooter_command{
-      command.control, command.fire, command.yaw, command.pitch};
-    // Update Shooter every frame, including frames where Planner withholds fire.
-    command.fire = shooter.shoot(shooter_command, command.fire, targets, gimbal_pos);
+    // const io::Command shooter_command{
+    //   command.control, command.fire, command.yaw, command.pitch};
+    // // Update Shooter every frame, including frames where Planner withholds fire.
+    // command.fire = shooter.shoot(shooter_command, command.fire, targets, gimbal_pos);
 
     gimbal.send(
       command.control, command.fire, command.yaw, command.yaw_vel, command.yaw_acc,

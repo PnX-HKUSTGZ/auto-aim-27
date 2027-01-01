@@ -19,15 +19,15 @@
 #include "tools/math_tools.hpp"
 
 const std::string keys =
-  "{help h usage ? |                          | 输出命令行参数说明 }"
-  "{config-path c  | configs/calibration.yaml | yaml配置文件路径 }"
-  "{@input-folder  | assets/img_with_q        | 输入文件夹路径 }"
-  "{board-pitch    | 0                       | 已知标定板pitch，degree；默认竖直 }"
-  "{board-roll     | 0                       | 已知标定板roll，degree；默认竖直 }"
-  "{no-display     | false                   | 不显示逐图确认窗口，用于批处理 }"
-  "{max-rms        | 3                       | 重投影RMS上限，px；超限不输出外参 }"
-  "{yaw-drift      | auto                    | auto:超限时自动校正航向零漂；off:禁用 }"
-  "{output o       |                         | 可选输出YAML路径，默认仅打印 }";
+  "{help h usage ? |                                 | 输出命令行参数说明 }"
+  "{config-path c  | configs/calibration.yaml        | yaml配置文件路径 }"
+  "{@input-folder  | assets/calibration_data/handeye | 输入文件夹路径 }"
+  "{board-pitch    | 0                               | 已知标定板pitch，degree；默认竖直 }"
+  "{board-roll     | 0                               | 已知标定板roll，degree；默认竖直 }"
+  "{no-display     | false                           | 不显示逐图确认窗口，用于批处理 }"
+  "{max-rms        | 3                               | 重投影RMS上限，px；超限不输出外参 }"
+  "{yaw-drift      | auto                            | auto:超限时自动校正航向零漂；off:禁用 }"
+  "{output o       |                                 | 可选输出YAML路径，默认仅打印 }";
 
 namespace
 {

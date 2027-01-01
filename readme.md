@@ -208,7 +208,7 @@ IMU型号：使用C板内置BMI088作为IMU\
 图3.2 软件架构
 
 ### 3.5 文件结构
-相机、云台与 IMU 的完整标定顺序、命令行参数和 YAML 修改方法见
+相机、云台与 IMU 的完整标定顺序、竖直板手眼标定的 yaw 漂移补偿及误差验收、终端命令和 YAML 修改方法见
 [标定流程](docs/calibration.md)。
 
 ```
@@ -219,8 +219,10 @@ sp_vision_25
 │   ├── calibrate_camera.cpp             // 相机内参标定程序
 │   ├── calibrate_gimbal_imu.cpp         // 云台机械轴到IMU-body旋转标定程序
 │   ├── calibrate_handeye.cpp            // 手眼标定程序
+│   ├── calibrate_handeye_vertical.cpp   // 竖直板约束手眼标定、yaw漂移补偿及RMS验收
+│   ├── handeye_vertical.cpp / .hpp      // 像素重投影优化与留出验证实现
 │   ├── calibrate_robotworld_handeye.cpp // 手眼标定程序（同时计算标定板位置）
-│   ├── capture.cpp                      // 相机标定数据采集程序
+│   ├── capture.cpp                      // 保存JPG、四元数TXT及时间戳/配置JSON
 │   └── split_video.cpp                  // 同步裁剪录像和姿态文本
 ├── CMakeLists.txt // CMake配置文件
 ├── configs        // 每台机器人的YAML配置文件

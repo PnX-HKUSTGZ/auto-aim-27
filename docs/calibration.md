@@ -50,7 +50,8 @@ capture（内参图像） ──→ calibrate_camera
                               │
 capture（固定标定板、改变云台姿态）
                               │
-                              ├── calibrate_robotworld_handeye（推荐）
+                              ├── calibrate_handeye_vertical（推荐，需保证板竖直且需通过验收）
+                              ├── calibrate_robotworld_handeye
                               └── calibrate_handeye
                                       │
                          R_camera2gimbal + t_camera2gimbal
@@ -59,13 +60,16 @@ capture（固定标定板、改变云台姿态）
 | 可执行程序                       | 作用                                                  |     是否需要相机 | 是否需要 IMU 四元数 |
 | -------------------------------- | ----------------------------------------------------- | ---------------: | ------------------: |
 | `calibrate_gimbal_imu`         | 标定云台机械轴到 IMU-body 的旋转                      |               否 |                  是 |
-| `capture`                      | 同步保存圆点板图像与四元数                            |               是 |                  是 |
+| `capture`                      | 保存图像、按图像时间插值的四元数及采集时间戳元数据          |               是 |                  是 |
 | `calibrate_camera`             | 标定相机内参和畸变                                    | 否，读取已有图片 |                  否 |
+| `calibrate_handeye_vertical`   | 约束板姿态的手眼优化、像素误差验收及可选 yaw 漂移补偿 | 否，读取已有数据 | 是，读取 `.txt`；漂移补偿另需 `.json` |
 | `calibrate_robotworld_handeye` | 标定相机到云台外参，并估计标定板世界位姿              | 否，读取已有数据 |   是，读取 `.txt` |
 | `calibrate_handeye`            | 只标定相机到云台外参                                  | 否，读取已有数据 |   是，读取 `.txt` |
 | `split_video`                  | 同步裁剪 `.avi` 与姿态 `.txt`，不是正常标定主流程 |               否 |                  否 |
 
-两个手眼程序是替代关系，不需要依次运行。
+三个手眼程序是替代关系，不需要依次运行。标定板相对世界系竖直，或其 pitch/roll 已知时，
+优先使用 `calibrate_handeye_vertical`；板姿态未知时可使用联合 Robot-World/Hand-Eye。
+旧的两个程序没有新程序验收环节，不保证标定精度。
 
 ## 3. 配置文件的分工
 
@@ -118,15 +122,19 @@ distort_coeffs: [0, 0, 0, 0, 0]
 ```
 
 标定过程中直接修改 `configs/calibration.yaml` 中的占位值。全部标定完成后，再将最终
-参数复制到对应机器人的实际运行配置。程序只向终端打印结果，不会自动覆盖任何 YAML。
+参数复制到对应机器人的实际运行配置。程序默认向终端打印结果；新竖直板手眼程序还可
+通过 `--output` 保存到一个新 YAML 文件。不会自动更新机器人运行配置。
 
 ## 4. 编译标定程序
+
+单独编译标定程序：
 
 ```bash
 cmake -S . -B build -DSENTRY_AIM_ONLY=ON
 cmake --build build --target \
   calibrate_gimbal_imu capture calibrate_camera \
-  calibrate_handeye calibrate_robotworld_handeye split_video -j4
+  calibrate_handeye_vertical calibrate_handeye calibrate_robotworld_handeye \
+  split_video -j4
 ```
 
 顶层工程仍要求 README 中列出的 OpenCV、Ceres、g2o、Sophus、OpenVINO 等依赖。
@@ -254,13 +262,39 @@ mkdir -p assets/calibration_data/intrinsic \
 | 参数                         | 用途                                  |
 | ---------------------------- | ------------------------------------- |
 | 第一个位置参数               | 相机、串口和圆点板配置                |
-| `--output-folder` / `-o` | 保存连续编号的 `N.jpg` 和 `N.txt` |
+| `--output-folder` / `-o` | 保存连续编号的 `N.jpg`、`N.txt` 和 `N.json`；默认 `assets/calibration_data/default` |
 
 窗口中按 `s` 保存，按 `q` 退出。内参图像需要覆盖画面中心、四角、不同距离和不同倾角。
 文件必须从 `1.jpg` 连续编号；不要复用残留旧文件的目录，因为读取程序遇到编号断点就会
 停止，旧的尾部文件也可能混入本次结果。
 
-`N.txt` 保存对应图像时刻的四元数，顺序为 `w x y z`。内参计算本身不会使用它。
+每次保存生成三个同编号文件：
+
+| 文件 | 内容 |
+| --- | --- |
+| `N.jpg` | 原始图像；圆心标记和欧拉角只显示在预览窗口，不写入图片 |
+| `N.txt` | 按图像时间插值得到的四元数，顺序为 `w x y z` |
+| `N.json` | 图像时间、IMU 插值区间、四元数、图像尺寸和采集配置等元数据 |
+
+内参计算只使用 JPG。手眼标定使用 JPG/TXT，自动 yaw 漂移补偿还必须使用对应 JSON。
+应保留整批三个文件及采集时的配置，不能用文件编号或文件修改时间补造旧数据的时间戳。
+
+JSON 中的主要诊断字段：
+
+| 字段 | 含义 |
+| --- | --- |
+| `image_time_steady_ns` | 图像的主机单调时钟时间，单位纳秒；漂移拟合使用此字段 |
+| `imu_lower_time_steady_ns`、`imu_upper_time_steady_ns` | 四元数插值所用的两帧 IMU 主机时间 |
+| `imu_interval_ms`、`interpolation_factor`、`extrapolated` | 插值区间、系数及是否使用外推 |
+| `image_age_at_query_ms`、`query_wait_ms`、`image_age_at_save_ms` | 查询时图像年龄、查询等待时间和保存时图像年龄 |
+| `quaternion_wxyz` | 与 TXT 配对的四元数 |
+| `camera_matrix`、`distort_coeffs`、`R_gimbal2imubody` | 本次采集的几何配置快照 |
+
+当前海康驱动使用图像到达主机后的时间，IMU 使用串口包头接收时间；这不是硬件曝光
+同步。`extrapolated=false` 仅表示查询落在插值区间内，不能证明相机与 IMU 的设备延迟
+已消除。`feedback_yaw_deg` / `feedback_pitch_deg` 字段目前直接保存协议原值，代码未
+做单位转换，且该反馈快照不与图像严格同步；诊断时以实际电控协议为准。标定拟合使用
+四元数，不使用这两个反馈角字段。
 
 ## 7. 第三步：计算相机内参和畸变
 
@@ -291,16 +325,31 @@ distort_coeffs: [... 5个数 ...]
 
 ## 8. 第四步：采集手眼标定数据
 
-固定标定板，采集过程中不能移动标定板。使用手眼数据子目录：
+固定标定板和云台基座。哨兵采集时固定底盘与大 yaw，只运动装有相机和 IMU 的小
+yaw/pitch；相机与 IMU 必须固连在同一运动刚体上。使用空的手眼数据子目录：
 
 ```bash
+mkdir -p assets/calibration_data/handeye
 ./build/capture configs/calibration.yaml \
   --output-folder=assets/calibration_data/handeye
 ```
 
-保持圆点板清晰可见，改变云台 yaw 和 pitch 后保存多组姿态。姿态应覆盖充分的角度变化，
-不能只在很小范围内运动。推荐将圆点板竖直固定，因为联合 Robot-World/Hand-Eye 程序采用
-竖直板坐标模型。
+保持圆点板清晰可见，改变云台 yaw 和 pitch，停稳后保存多组姿态。两个轴都应有充分
+的角度变化，不能只有单轴或很小范围的运动。建议采集 20～30 组，并穿插回到相近姿态，
+方便检查航向漂移；自动漂移补偿至少需要 12 组成功检测的有效视图，两个交错子集也都
+必须具备两轴运动。采集前先让 IMU 稳定，若静止时画面不动而 yaw 持续变化，应先排查
+姿态输出。
+
+使用竖直板程序时，默认要求板在四元数定义的世界系中 pitch/roll 均为零；仅把板贴在
+竖直墙上不一定满足该条件，因为世界参考系也需要与该约束一致。已知的非零板角可通过
+`--board-pitch` / `--board-roll` 指定。联合 Robot-World/Hand-Eye 使用相同板坐标轴
+约定，但会估计完整板姿态，并不强制板竖直。
+
+手眼数据统一使用 `assets/calibration_data/handeye`，配置统一使用
+`configs/calibration.yaml`。每批重新采集前清空该目录中的旧 JPG/TXT/JSON；`capture`
+每次启动都会从 `1` 编号，直接覆盖可能留下上一批的尾部文件，导致新旧数据混用。
+采集后到标定完成前，保持配置中的内参、板参数和 IMU 换基与本批数据一致。
+修改镜头、分辨率或对焦后重新标定内参，再重新采集手眼数据，避免旧图像与新内参混用。
 
 ## 9. 第五步：计算相机到云台外参
 
@@ -312,7 +361,123 @@ camera_matrix: [...]
 distort_coeffs: [...]
 ```
 
-### 9.1 联合 Robot-World/Hand-Eye，推荐
+### 9.1 竖直板约束手眼标定，推荐手眼标定程序
+
+实现位于 `calibration/calibrate_handeye_vertical.cpp` 和
+`calibration/handeye_vertical.cpp`。程序先用单帧 PnP 和 Hand-Eye 初始化，再直接最小化
+所有圆心的像素重投影误差，联合优化相机外参、标定板 yaw 和世界位置；板 pitch/roll
+保持命令行指定值。板坐标约定为 X 法线、Y 向左、Z 向上，旋转顺序为
+`R_board2world = Rz(yaw) * Ry(pitch) * Rx(roll)`。
+
+推荐命令（默认 3px 验收，超限时尝试自动 yaw 漂移补偿）：
+
+```bash
+./build/calibrate_handeye_vertical assets/calibration_data/handeye \
+  --config-path=configs/calibration.yaml \
+  --no-display=true
+```
+
+程序默认读取 `assets/calibration_data/handeye` 和 `configs/calibration.yaml`，以上命令
+使用这两个默认值。省略 `--no-display=true` 可逐张查看检测结果，按任意键继续。
+`capture` 的默认输出目录仍为 `assets/calibration_data/default`，因此采集时需保留上面的
+`--output-folder=assets/calibration_data/handeye`。
+
+保存通过验收的候选外参，输出父目录需提前创建，文件名必须尚不存在：
+
+```bash
+mkdir -p assets/calibration_data/results
+./build/calibrate_handeye_vertical --no-display=true \
+  --output=assets/calibration_data/results/handeye_vertical_01.yaml
+```
+
+只检查原始姿态的拟合，禁用漂移补偿：
+
+```bash
+./build/calibrate_handeye_vertical assets/calibration_data/handeye \
+  --config-path=configs/calibration.yaml \
+  --no-display=true --yaw-drift=off
+```
+
+按 6px 上限验收：
+
+```bash
+./build/calibrate_handeye_vertical assets/calibration_data/handeye \
+  --config-path=configs/calibration.yaml \
+  --no-display=true --max-rms=6
+```
+
+`--max-rms` 改变验收门槛及自动补偿选择，不会直接降低误差。若低阶模型已通过 6px，
+程序就可能停止尝试更高阶；需要 3px 结果时应保留默认门槛。
+
+完整参数：
+
+| 参数 | 默认值 | 含义 |
+| --- | --- | --- |
+| 第一个位置参数 | `assets/calibration_data/handeye` | 连续编号的 JPG/TXT 输入目录；漂移补偿另需同编号 JSON |
+| `--config-path` / `-c` | `configs/calibration.yaml` | 圆点板、IMU 换基、相机内参和畸变配置 |
+| `--board-pitch` | `0` | 已知板 pitch，单位度 |
+| `--board-roll` | `0` | 已知板 roll，单位度 |
+| `--no-display` | `false` | 是否跳过逐图确认窗口 |
+| `--max-rms` | `3` | 像素 RMS 上限，必须为有限正数 |
+| `--yaw-drift` | `auto` | 仅支持 `auto` 和 `off` |
+| `--output` / `-o` | 空 | 可选新 YAML 路径；默认只打印，拒绝覆盖已有文件 |
+| `--help` / `-h` | — | 打印参数说明 |
+
+例如实测板 pitch 为 1°、roll 为 −0.5° 时，在命令中加入
+`--board-pitch=1 --board-roll=-0.5`。这两个值是板在世界系中的已知姿态，不是相机安装
+偏角；不要直接把 `Unconstrained initialization` 的诊断角度当作实测板角。
+
+#### 自动 yaw 漂移补偿及验收
+
+程序先拟合原始姿态，再额外放开板 pitch/roll 做诊断。只有两次拟合都收敛、两者 RMS
+都超过门槛且 `--yaw-drift=auto` 时，才尝试时间 yaw 补偿。原始约束模型已经合格时，
+不要求 JSON，也不进行漂移拟合。
+
+补偿依次尝试一至四阶多项式，将本批首帧修正固定为零，并与相机外参共同优化。
+输入 JSON 的 `image_time_steady_ns` 必须是严格递增的整数纳秒时间，图像尺寸、
+四元数、板参数、内参、IMU 换基及记录的图像变换标志必须匹配。检测到
+`offline_yaw_drift` 标记会拒绝再次补偿，需使用原始采集文件。
+
+有效视图按加载顺序交错分成两组，每组只用自己的训练数据初始化和拟合，再预测另一组。
+所选阶数必须同时满足全量、两组训练、两组留出 RMS 均不超过 `--max-rms`，并通过
+收敛、可观测性及正深度检查；最后还会对补偿姿态重新运行竖直板标定并验收。
+没有模型合格时退出码为 1，不输出标定 YAML。
+
+该门槛针对各数据集的总体 RMS，并不要求每张图都低于门槛。程序打印的子集外参旋转/
+平移差异是额外稳定性指标，当前没有独立的硬性验收阈值，也不是外参绝对误差界限。
+交错留出验证只覆盖本批录制，应再用独立采集验证实际效果。
+
+漂移拟合不修改输入 JPG/TXT/JSON。输出 YAML 包含 `R_gimbal2imubody`、
+`R_camera2gimbal` 和以米为单位的 `t_camera2gimbal`，并在注释中记录误差和补偿信息。
+它不是完整的相机/机器人运行配置，不包含内参与串口配置。时间漂移曲线仅用于本批
+录制；相机外参不包含运行时 IMU 漂移补偿，不应将本次曲线复用于其他录制或上电周期。
+
+#### 如何阅读误差和排查失败
+
+| 日志或现象 | 含义与处理 |
+| --- | --- |
+| `Constrained reprojection RMS` | 使用固定板角和原始姿态的初值、优化后 RMS |
+| `Unconstrained reprojection RMS` | 放开板角后的诊断 RMS；若明显改善，检查板角和世界参考 |
+| `Yaw drift degree ... held-out ...` | 该阶数的全量拟合与两组留出误差；只看全量误差会漏掉过拟合 |
+| `Final optimized reprojection RMS` | 自动补偿通过后重新标定的最终误差，不是原始四元数的误差 |
+| `Worst views (... / single-view PnP RMS)` | 当前模型与单帧独立 PnP 的误差对比；若已补偿，前者是补偿后的模型 |
+| `Yaw drift recovery needs capture timestamps` | 缺少 JSON；使用新版 `capture` 重新采集，或用 `--yaw-drift=off` 只做原始诊断 |
+| `Capture/config mismatch` / `TXT/JSON quaternion mismatch` | 混用了配置或改过姿态，需恢复该批原始数据和匹配配置 |
+| `Insufficient rotation excitation` | 有效视图或训练子集的两轴运动不足，需补采多样姿态 |
+| `No yaw drift model passes ...` | 一至四阶都未通过验证；不能以单次拟合变小替代验收 |
+
+单帧 PnP 很小、手眼误差却很大，说明每张图片能独立解释，但同一个固定外参无法解释
+跨帧关系。应检查姿态来源、时间同步、基座/板是否移动，以及相机与 IMU 是否固连。
+若固定板在相近画面下，视觉相对转角很小而四元数相对转角很大，固定安装偏角无法
+消除该矛盾，应优先排查航向漂移或姿态参考变化。可先整机静止记录 60 秒，再做转动
+回位记录，并对照电控原始陀螺、融合姿态、编码器和设备时间戳。
+
+一次 26 组数据的实测示例：原始 RMS 为 8.056px，四阶补偿后为 2.128px，两组留出
+为 2.908/2.612px，通过默认门槛；末帧修正为 0.658°，子集外参最大差为约 0.515°/
+12.1mm。这表示该批补偿模型通过了像素验收，不表示原始 IMU 已无漂移或实机绝对精度
+已经达到 2px。不同批次应使用各自的图像、姿态、时间戳和内参重新验证。
+
+### 9.2 联合 Robot-World/Hand-Eye
 
 ```bash
 ./build/calibrate_robotworld_handeye assets/calibration_data/handeye \
@@ -326,7 +491,7 @@ distort_coeffs: [...]
 - 标定板到世界原点的水平距离；
 - 标定板在世界系中的姿态。
 
-### 9.2 普通 Hand-Eye
+### 9.3 普通 Hand-Eye
 
 ```bash
 ./build/calibrate_handeye assets/calibration_data/handeye \
@@ -335,14 +500,17 @@ distort_coeffs: [...]
 
 它只估计相机到云台外参，不输出标定板世界位姿。
 
-两个程序的参数相同：
+上述两个旧程序的参数相同，均逐图显示检测结果，按任意键继续：
 
 | 参数                       | 用途                                     |
 | -------------------------- | ---------------------------------------- |
 | 第一个位置参数             | 包含配对 `N.jpg`、`N.txt` 的输入目录 |
 | `--config-path` / `-c` | 读取圆点板、IMU 换基、内参和畸变参数     |
 
-将最终输出写入机器人实际运行配置：
+### 9.4 应用候选外参
+
+核对误差、子集稳定性及实际安装偏移，再用独立采集验证固定目标的世界位置是否稳定。
+将确认后的输出写入机器人实际运行配置，并保持与采集时相匹配的内参和 IMU 换基：
 
 ```yaml
 R_camera2gimbal: [... 9个数 ...]
@@ -369,8 +537,9 @@ t_camera2gimbal: [...]
 2. 两个旋转矩阵均满足 `R.transpose() * R` 接近单位阵；
 3. `t_camera2gimbal` 的量级和实际安装偏移一致，单位为米；
 4. 固定目标在不同云台姿态下解算出的世界位置基本不动；
-5. 相机分辨率与内参标定时完全一致；
-6. 配置中的 `yaw_offset`、`pitch_offset` 是射击补偿，不应拿来修正错误的几何标定。
+5. 相机分辨率、焦距和对焦状态与内参标定时一致；
+6. 若使用 yaw 漂移补偿，检查留出 RMS 和子集外参差异，并完成独立采集验证；
+7. 配置中的 `yaw_offset`、`pitch_offset` 是射击补偿，不应拿来修正错误的几何标定。
 
 ## 11. `split_video` 的用途
 
