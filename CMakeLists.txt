@@ -38,6 +38,10 @@ add_executable(
     auto_aim_debug_mpc
     src/auto_aim_debug_mpc.cpp
     tasks/auto_aim/auto_aim_scene.cpp)
+add_executable(
+    auto_aim_heavy_debug_mpc
+    src/auto_aim_heavy_debug_mpc.cpp
+    tasks/auto_aim/auto_aim_scene.cpp)
 add_executable(mt_auto_aim_debug src/mt_auto_aim_debug.cpp)
 add_executable(auto_buff_debug src/auto_buff_debug.cpp)
 add_executable(auto_buff_debug_mpc src/auto_buff_debug_mpc.cpp)
@@ -53,6 +57,7 @@ target_link_libraries(buff_visualization PUBLIC Boost::boost Threads::Threads nl
 target_include_directories(buff_visualization PUBLIC "${PROJECT_BINARY_DIR}/generated")
 target_link_libraries(auto_buff_debug_mpc buff_visualization)
 target_link_libraries(auto_aim_debug_mpc buff_visualization)
+target_link_libraries(auto_aim_heavy_debug_mpc buff_visualization)
 add_executable(uav src/uav.cpp)
 add_executable(uav_debug src/uav_debug.cpp)
 
@@ -60,6 +65,7 @@ target_link_libraries(standard ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim auto_bu
 target_link_libraries(mt_standard ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim auto_buff tools io)
 target_link_libraries(standard_mpc ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim auto_buff tools io)
 target_link_libraries(auto_aim_debug_mpc ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim auto_buff tools io)
+target_link_libraries(auto_aim_heavy_debug_mpc ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim auto_buff tools io)
 target_link_libraries(mt_auto_aim_debug ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim auto_buff tools io)
 target_link_libraries(auto_buff_debug ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_buff tools io)
 target_link_libraries(auto_buff_debug_mpc ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_buff tools io)
@@ -68,12 +74,14 @@ target_link_libraries(uav_debug ${OpenCV_LIBS} fmt::fmt yaml-cpp auto_aim tools 
 
 ##################calibration################
 add_executable(capture calibration/capture.cpp)
+add_executable(capture_ipc calibration/capture_ipc.cpp)
 add_executable(calibrate_camera calibration/calibrate_camera.cpp)
 add_executable(calibrate_handeye calibration/calibrate_handeye.cpp)
 add_executable(calibrate_robotworld_handeye calibration/calibrate_robotworld_handeye.cpp)
 add_executable(split_video calibration/split_video.cpp)
 
 target_link_libraries(capture ${OpenCV_LIBS} fmt::fmt tools io)
+target_link_libraries(capture_ipc ${OpenCV_LIBS} fmt::fmt tools io)
 target_link_libraries(calibrate_camera ${OpenCV_LIBS} fmt::fmt yaml-cpp tools)
 target_link_libraries(calibrate_handeye ${OpenCV_LIBS} fmt::fmt yaml-cpp tools)
 target_link_libraries(calibrate_robotworld_handeye ${OpenCV_LIBS} fmt::fmt yaml-cpp tools)
@@ -106,6 +114,7 @@ add_executable(usbcamera_detect_test tests/usbcamera_detect_test.cpp)
 add_executable(usbcamera_test tests/usbcamera_test.cpp)
 add_executable(handeye_test tests/handeye_test.cpp)
 add_executable(dm_test tests/dm_test.cpp)
+add_executable(heavy_ipc_test tests/heavy_ipc_test.cpp)
 add_executable(minimum_vision_system tests/minimum_vision_system.cpp)
 
 target_link_libraries(
@@ -132,6 +141,7 @@ target_link_libraries(usbcamera_detect_test ${OpenCV_LIBS} fmt::fmt yaml-cpp too
 target_link_libraries(usbcamera_test ${OpenCV_LIBS} fmt::fmt yaml-cpp tools io)
 target_link_libraries(handeye_test ${OpenCV_LIBS} fmt::fmt yaml-cpp tools io auto_aim)
 target_link_libraries(dm_test ${OpenCV_LIBS} fmt::fmt yaml-cpp tools io)
+target_link_libraries(heavy_ipc_test ${OpenCV_LIBS} fmt::fmt tools io)
 target_link_libraries(minimum_vision_system ${OpenCV_LIBS} fmt::fmt yaml-cpp tools io auto_aim)
 
 add_executable(gimbal_test tests/gimbal_test.cpp)
@@ -149,6 +159,15 @@ find_package(rclcpp QUIET)
 find_package(std_msgs QUIET)
 find_package(rosidl_typesupport_cpp QUIET)
 find_package(sp_msgs QUIET)
+
+# heavy：与 rm27_heavy 上位机通信（IMU 订阅），只依赖 rclcpp 与 control_msgs
+if(ament_cmake_FOUND AND rclcpp_FOUND)
+    find_package(control_msgs QUIET)
+    if(control_msgs_FOUND)
+        add_executable(heavy_imu_test tests/heavy_imu_test.cpp)
+        target_link_libraries(heavy_imu_test ${OpenCV_LIBS} fmt::fmt tools io)
+    endif()
+endif()
 
 function(add_sentry_executable target source)
     add_executable(${target} ${source})

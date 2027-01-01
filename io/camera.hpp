@@ -23,6 +23,7 @@ public:
 
 private:
   std::unique_ptr<CameraBase> camera_;
+  bool flip_180_ = false;
 };
 
 }  // namespace io

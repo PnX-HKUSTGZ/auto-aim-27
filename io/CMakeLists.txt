@@ -13,6 +13,9 @@ add_library(io STATIC
     cboard.cpp
     dm_imu/dm_imu.cpp
     gimbal/gimbal.cpp
+    ipc/shared_memory.cpp
+    ipc/heavy_ipc.cpp
+    ipc/heavy_gimbal.cpp
 )
 
 # hikrobot
@@ -43,6 +46,17 @@ find_package(rclcpp QUIET)
 find_package(std_msgs QUIET)
 find_package(rosidl_typesupport_cpp QUIET)
 find_package(sp_msgs QUIET)
+
+# heavy：与 rm27_heavy 上位机通信，目前仅实现 IMU 订阅，只依赖 rclcpp 与 control_msgs
+if(ament_cmake_FOUND AND rclcpp_FOUND)
+    find_package(control_msgs QUIET)
+    if(control_msgs_FOUND)
+        message(STATUS "ROS2 heavy environment found, compiling heavy-related code.")
+        target_sources(io PRIVATE heavy/heavy_imu.cpp)
+        target_compile_definitions(io PUBLIC SP_VISION_WITH_HEAVY)
+        ament_target_dependencies(io rclcpp control_msgs)
+    endif()
+endif()
 
 # 如果找不到 ROS 环境，则跳过 ROS 相关的部分
 if(NOT ament_cmake_FOUND OR NOT rclcpp_FOUND OR NOT std_msgs_FOUND OR NOT rosidl_typesupport_cpp_FOUND OR NOT sp_msgs_FOUND)

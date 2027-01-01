@@ -93,6 +93,16 @@ IMU型号：使用C板内置BMI088作为IMU\
     ./build/auto_aim_test
     ```
 
+    rm27_heavy 共享内存 IPC 模式：
+    ```bash
+    ~/rm27_heavy/run_heavy_ipc.sh                                              # 控制栈 + 共享内存桥接
+    ~/rm27_heavy/run_heavy_ipc.sh --no-control                                 # 控制栈已启动时只启动桥接
+    ~/rm27_heavy/run_heavy_ipc.sh -p auto_aim_heavy_debug_mpc -c configs/standard3.yaml
+    ~/rm27_heavy/run_heavy_ipc.sh -p capture_ipc -c configs/calibration.yaml
+    ~/rm27_heavy/run_heavy_ipc.sh --help
+    ```
+    脚本默认启动 rm27_heavy 的 `control.launch.py`（已在运行则跳过）和 `rm27_vision_bridge`，等待共享内存及 IMU 反馈就绪；之后可在另一终端自行启动 `./build/auto_aim_heavy_debug_mpc configs/standard3.yaml` 等程序，退出脚本时停止由脚本启动的桥接和控制栈。底层 `rm_ecat2can` 需另行保持运行。
+
 4. 注册自启：
     1. 确保已安装`screen`:
         ```
@@ -204,7 +214,8 @@ sp_vision_25
 │   ├── calibrate_camera.cpp             // 相机内参标定程序
 │   ├── calibrate_handeye.cpp            // 手眼标定程序
 │   ├── calibrate_robotworld_handeye.cpp // 手眼标定程序（同时计算标定板位置）
-│   └── capture.cpp                      // 相机标定数据采集程序
+│   ├── capture.cpp                      // 相机标定数据采集程序（串口）
+│   └── capture_ipc.cpp                  // 相机标定数据采集程序（rm27_heavy IPC）
 ├── CMakeLists.txt // CMake配置文件
 ├── configs        // 每台机器人的YAML配置文件
 │   └── ...
@@ -232,6 +243,8 @@ sp_vision_25
 │   ├── gimbal_response_test.cpp  // 云台响应测试程序
 │   ├── gimbal_test.cpp           // 云台通信测试程序
 │   ├── handeye_test.cpp          // 手眼标定测试程序
+│   ├── heavy_imu_test.cpp        // rm27_heavy IMU订阅测试程序
+│   ├── heavy_ipc_test.cpp        // rm27_heavy共享内存IPC测试程序
 │   ├── minimum_vision_system.cpp // 最小视觉系统测试程序
 │   ├── multi_usbcamera_test.cpp  // 多USB摄像头测试程序
 │   ├── planner_test_offline.cpp  // 规划器测试程序（离线）
